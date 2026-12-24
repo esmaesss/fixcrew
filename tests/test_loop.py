@@ -68,6 +68,7 @@ def test_checks_can_reject_an_answer():
 def test_research_ends_when_the_steps_are_used_up():
     model = FakeModel(*[("echo", {})] * 3, ("submit", {"text": "late"}))
     assert loop(model, tools=[ECHO], max_steps=3).value.text == "late"
+    assert "budget" in last_message(model) and "still:\nrequest" in last_message(model)
     options = model.requests[-1][2]
     assert [tool["function"]["name"] for tool in options["tools"]] == ["submit"]
 

@@ -103,7 +103,7 @@ per person. Set `ask_permission: write` to change that. Private repos are off un
 
 ## Results
 
-All numbers come from one run on 2026-12-24 with free models. All fixes were made by
+The numbers come from runs on the night of 2026-12-24 with free models. All fixes were made by
 Nemotron 3.5 Super, because the stronger models did not answer or their daily quota was used up.
 
 **Fixing:** 20 small Python repos with one planted bug each ([evals/bugs.py](evals/bugs.py)). A fix
@@ -123,10 +123,17 @@ Read this with care:
   too easy for that. The crew costs about twice as many tokens and takes almost three times as long.
 - The bugs were written for this project. A run on SWE-bench has not been done yet.
 
-**Answering:** 14 of 14 questions about [examples/shop](examples/shop) passed
-([evals/chat.py](evals/chat.py)). The check looks for required facts, the expected way and evidence
-from the right file. The prompts were improved with this same shop, so expect less on your own repo.
-Counted and searched answers took under 5 seconds, expert answers 25 to 81 seconds.
+**Answering:** 14 questions about [examples/shop](examples/shop) ([evals/chat.py](evals/chat.py)). The
+check looks for required facts, the expected way and evidence from the right file.
+
+- Two runs gave 14 of 14 and 13 of 14. The miss was a right answer that took the slow way.
+- Counted and searched answers took under 5 seconds, expert answers 25 to 93 seconds.
+- The prompts were improved with this same shop, so expect less on your own repo. On FixCrew's own
+  code we asked 9 new questions and read the answers. Most were right. One answered a message of the
+  program instead of the question, which is fixed. One is **still wrong**: asked what happens when
+  two people add the label at the same time, the Guide overlooks the `concurrency` rule in the
+  workflow file and says that two runs would start. Check the cited lines before you rely on an
+  answer, above all when it says that something is missing.
 
 ```bash
 python evals/run.py --mode crew --jobs 5

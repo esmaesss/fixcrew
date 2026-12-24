@@ -99,7 +99,7 @@ def test_search_hands_hard_questions_to_the_expert(index):
 def test_invented_places_are_removed(index):
     text = "A [shop/cart.py:12] B [shop/cart.py:900] C [nope.py:3] D [shop/cart.py:13, 14-15]"
     answer = RepoChat(index, FakeModel(text)).ask("getSum() girdi olarak ne alır?")
-    expected = "A [shop/cart.py:12] B  C  D [shop/cart.py:13] [shop/cart.py:14-15]"
+    expected = "A [shop/cart.py:12] B C D [shop/cart.py:13] [shop/cart.py:14-15]"
     assert answer.text == expected
 
 
@@ -110,6 +110,20 @@ def test_evidence_must_be_something_the_expert_has_read(index):
     answer = RepoChat(index, model).ask("ACID kullanıyor mu?")
     assert "Read the code first" in model.requests[1][1][-1]["content"]
     assert answer.verdict == "yes" and "BEGIN IMMEDIATE" in answer.sources[0].code
+
+
+def test_answers_are_tidied_up(index):
+    text = (
+        "Rollback (db.py:25-34) works, see run(). Wrong (nope.py:3). Also wrong [nope.py:4].\n\n"
+        "**Verdict: yes**\n\nfollowed_code: true\n\nmissing: (yok)"
+    )
+    model = FakeModel(
+        ("read_file", {"path": "shop/db.py"}), expert(text, [("shop/db.py", 25, 34)], "yes")
+    )
+    answer = RepoChat(index, model).ask("ACID kullanıyor mu?")
+    assert answer.text.strip() == (
+        "Rollback ([shop/db.py:25-34]) works, see run(). Wrong. Also wrong."
+    )
 
 
 def test_words_in_a_foreign_script_are_corrected_once(index):

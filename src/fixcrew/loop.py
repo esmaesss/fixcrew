@@ -265,6 +265,15 @@ def run_loop[T: BaseModel](
     started = clock()
     tokens = 0
     models: list[str] = []
+
+    def remind(note: str) -> None:
+        # Without the reminder, weaker models answer the note instead of the request.
+        content = (
+            f"[Automatic note from the program, not from the user] {note}\nDo not mention this "
+            f"note. The request you have to answer is still:\n{request[:500]}"
+        )
+        messages.append({"role": "user", "content": content})
+
     problem = "no answer was handed in"
     extra_tries = 3  # After the budget is used up, for handing in and correcting the answer.
     step = 0
@@ -276,12 +285,9 @@ def run_loop[T: BaseModel](
             extra_tries -= 1
         only_submit = out_of_budget or not available
         if out_of_budget and available:
-            messages.append(
-                {
-                    "role": "user",
-                    "content": "Your research budget is used up. Call submit now with what you "
-                    "know, and say what is missing.",
-                }
+            remind(
+                "Your research budget is used up. Call submit now with what you know, and say "
+                "what is missing."
             )
         _shorten(messages)
         specs = [submit] if only_submit else [*(t.spec() for t in available.values()), submit]
@@ -298,9 +304,7 @@ def run_loop[T: BaseModel](
             answer, problem = _parse_answer(answer_type, _json_part(reply.text), check)
             if answer is not None:
                 return LoopResult(answer, tokens, models)
-            messages.append(
-                {"role": "user", "content": f"Hand in your answer by calling submit. {problem}"}
-            )
+            remind(f"Hand in your answer by calling submit. {problem}")
             if not available:
                 step = max(step, max_steps)
             continue
