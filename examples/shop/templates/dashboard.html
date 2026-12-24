@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head><title>Dashboard</title><link rel="stylesheet" href="/static/style.css"></head>
+  <body>
+    <nav><a href="/">Shop</a> <a href="/dashboard">Dashboard</a></nav>
+    <h1>Dashboard</h1>
+    <section id="orders">
+      <h2>Latest orders</h2>
+      <table>
+        {% for order in orders %}
+        <tr>
+          <td>#{{ order.id }}</td><td>{{ order.total }}</td>
+          <td><button class="danger" onclick="cancelOrder({{ order.id }})">Cancel order</button></td>
+        </tr>
+        {% endfor %}
+      </table>
+    </section>
+    <section id="stock">
+      <h2>Stock</h2>
+      <input id="filter" placeholder="Filter products" oninput="filterProducts(this.value)">
+      <ul>{% for product in products %}<li class="product">{{ product.name }}: {{ product.stock }}</li>{% endfor %}</ul>
+    </section>
+    <button id="refresh" onclick="location.reload()">Refresh</button>
+    <script src="/static/shop.js"></script>
+  </body>
+</html>
