@@ -95,8 +95,11 @@ class Replacement(BaseModel):
 
 
 class CoderAnswer(BaseModel):
+    # Flat on purpose: smaller models often fail to fill in a form inside a form.
     changes: Annotated[list[Replacement], Field(min_length=1)]
-    explanation: FixExplanation
+    reasoning: Annotated[Text, Field(description="Why this fixes the cause, in plain words")]
+    pros: list[Text] = []
+    cons: list[Text] = []
 
 
 class Verdict(BaseModel):
@@ -333,7 +336,9 @@ class ModelAgents:
             max_seconds=600,
         )
         self._remember("coder", result.models)
-        patch = Patch(edits=list(edits), explanation=result.value.explanation)
+        answer = result.value
+        why = FixExplanation(reasoning=answer.reasoning, pros=answer.pros, cons=answer.cons)
+        patch = Patch(edits=list(edits), explanation=why)
         return Reply(patch, result.tokens)
 
     def review(

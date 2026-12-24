@@ -1,0 +1,633 @@
+[
+ {
+  "bug": "binary-search",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 17935,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 74
+ },
+ {
+  "bug": "cache-key",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 15891,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 61
+ },
+ {
+  "bug": "csv-quotes",
+  "mode": "crew",
+  "claimed": true,
+  "solved": false,
+  "tokens": 18130,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 95
+ },
+ {
+  "bug": "float-money",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 32996,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 93
+ },
+ {
+  "bug": "generator-twice",
+  "mode": "crew",
+  "claimed": false,
+  "solved": false,
+  "tokens": 7148,
+  "attempts": 0,
+  "reason": "Coder stopped: The model gave no usable answer: explanation: Input should be a valid dictionary or instance of FixExplanation",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: service unavailable"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 118
+ },
+ {
+  "bug": "late-binding",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 31479,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 76
+ },
+ {
+  "bug": "leap-year",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 33153,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 83
+ },
+ {
+  "bug": "off-by-one-day",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 16550,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 74
+ },
+ {
+  "bug": "pagination",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 43124,
+  "attempts": 3,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: blocked by the rules",
+   "coder: attempt 2: blocked by the rules",
+   "planner: new plan ready",
+   "coder: attempt 3: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 167
+ },
+ {
+  "bug": "path-escape",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 18515,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 65
+ },
+ {
+  "bug": "recursion-cycle",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 42272,
+  "attempts": 3,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: blocked by the rules",
+   "coder: attempt 2: blocked by the rules",
+   "planner: new plan ready",
+   "coder: attempt 3: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 126
+ },
+ {
+  "bug": "remove-while-looping",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 16045,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 78
+ },
+ {
+  "bug": "rollback",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 38739,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 123
+ },
+ {
+  "bug": "shallow-copy",
+  "mode": "crew",
+  "claimed": false,
+  "solved": false,
+  "tokens": 33120,
+  "attempts": 2,
+  "reason": "Coder stopped: The model gave no usable answer: explanation: Input should be a valid dictionary or instance of FixExplanation",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: blocked by the rules",
+   "coder: attempt 2: blocked by the rules",
+   "planner: new plan ready",
+   "coder: service unavailable"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 193
+ },
+ {
+  "bug": "shared-default",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 32730,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 105
+ },
+ {
+  "bug": "sort-numbers",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 19885,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 76
+ },
+ {
+  "bug": "sql-injection",
+  "mode": "crew",
+  "claimed": false,
+  "solved": false,
+  "tokens": 7807,
+  "attempts": 0,
+  "reason": "Coder stopped: The model gave no usable answer: explanation: Input should be a valid dictionary or instance of FixExplanation",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: service unavailable"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 158
+ },
+ {
+  "bug": "swallowed-zero",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 17950,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 57
+ },
+ {
+  "bug": "two-files",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 22625,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 85
+ },
+ {
+  "bug": "unicode",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 71616,
+  "attempts": 3,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: blocked by the rules",
+   "coder: attempt 2: blocked by the rules",
+   "planner: new plan ready",
+   "coder: attempt 3: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "seconds": 296
+ }
+]

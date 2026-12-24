@@ -36,13 +36,13 @@ def test_tools_are_used_until_the_answer_is_handed_in():
 
 
 def test_nested_json_in_a_text_is_understood():
-    explanation = {"reasoning": "r", "pros": [], "cons": []}
     answer = {
         "changes": json.dumps([{"path": "a.py", "old": "a", "new": "b"}]),
-        "explanation": json.dumps(explanation),
+        "reasoning": "r",
+        "pros": json.dumps(["small"]),
     }
     value = loop(FakeModel(("submit", answer)), CoderAnswer).value
-    assert value.changes[0].path == "a.py" and value.explanation.reasoning == "r"
+    assert value.changes[0].path == "a.py" and value.pros == ["small"]
 
 
 def test_wrong_answers_are_explained_to_the_model():

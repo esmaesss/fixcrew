@@ -69,7 +69,7 @@ input[type="checkbox"] { width: 22px; height: 22px; accent-color: #0a4145; flex:
 @keyframes bob { to { transform: translateY(-9px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 
-.start { display: grid; grid-template-columns: 1.35fr 1fr; gap: clamp(24px, 4vw, 60px); }
+.start { align-items: start; display: grid; grid-template-columns: 1.35fr 1fr; gap: clamp(24px, 4vw, 60px); }
 .start form > * + * { margin-top: 14px; }
 .guide { background: var(--soft); border-radius: 18px; padding: 22px; display: grid; grid-template-columns: 116px 1fr; gap: 6px 18px; align-content: start; }
 .guide .full { grid-column: 1 / -1; }

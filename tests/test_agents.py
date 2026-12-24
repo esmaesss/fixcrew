@@ -1,0 +1,126 @@
+import shutil
+
+import pytest
+from test_chat import SHOP, FakeModel
+
+from fixcrew.agents import ModelAgents
+from fixcrew.config import Settings
+from fixcrew.index import RepoIndex
+from fixcrew.models import CheckResult, CoderMemory, FileEdit, Investigation, Issue, Plan
+from fixcrew.reader import RepoReader
+
+ISSUE = Issue(number=3, title="Shipping at exactly 100.00", body="It should be free")
+FOUND = Investigation(notes="The limit in shop/cart.py is wrong")
+PLAN = Plan(files=["shop/cart.py"], approach="Use >=")
+READ = ("read_file", {"path": "shop/cart.py"})
+
+
+@pytest.fixture
+def crew(tmp_path):
+    shutil.copytree(SHOP, tmp_path / "shop")
+    index = RepoIndex(RepoReader(tmp_path / "shop"), database=tmp_path / "index.sqlite")
+    index.update()
+
+    def make(*answers):
+        model = FakeModel(*answers)
+        model.chains = {
+            name: ["best/model"] for name in ("detective", "planner", "coder", "critic")
+        }
+        return ModelAgents(index, model, Settings()), model
+
+    yield make
+    index.close()
+
+
+def findings(**changes):
+    data = {
+        "notes": "n",
+        "title": "Wrong limit",
+        "why_it_is_a_bug": "> instead of >=",
+        "trigger_scenarios": ["Exactly 100.00"],
+        "evidence": [{"path": "shop/cart.py", "start_line": 16, "end_line": 16}],
+        "proof_test_path": "tests/test_issue_3.py",
+        "proof_test_code": "def test_x():\n    assert False",
+    }
+    return "submit", data | changes
+
+
+def patch(old, new, path="shop/cart.py"):
+    return "submit", {"changes": [{"path": path, "old": old, "new": new}], "reasoning": "r"}
+
+
+def test_detective_returns_diagnosis_and_test(crew):
+    agents, _ = crew(READ, findings())
+    found = agents.investigate(ISSUE).value
+    assert found.proof_test.path == "tests/test_issue_3.py"
+    assert found.diagnosis.evidence[0].start_line == 16
+    assert agents.fallbacks() == ["detective: fake/model"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"proof_test_path": "tests/test_shop.py"}, "already exists"),
+        ({"proof_test_path": "shop/proof.py"}, "must be a pytest file"),
+        ({"proof_test_path": "../test_x.py"}, "unsafe path"),
+        ({"proof_test_code": "def ("}, "syntax error"),
+        ({"evidence": []}, "needs why_it_is_a_bug"),
+        (
+            {"evidence": [{"path": "nope.py", "start_line": 1, "end_line": 1}]},
+            "lines you have read",
+        ),
+    ],
+)
+def test_detective_must_correct_a_bad_answer(crew, changes, problem):
+    agents, model = crew(READ, findings(**changes), findings())
+    agents.investigate(ISSUE)
+    assert problem in model.requests[-1][1][-1]["content"]
+
+
+def test_detective_may_find_nothing(crew):
+    agents, _ = crew(("submit", {"notes": "Which browser?"}))
+    found = agents.investigate(ISSUE).value
+    assert found.diagnosis is None and found.proof_test is None
+
+
+def test_coder_replaces_exact_text(crew):
+    agents, _ = crew(patch("total > 10_000", "total >= 10_000"))
+    (edit,) = agents.write_patch(ISSUE, FOUND, PLAN, CoderMemory()).value.edits
+    assert "if total >= 10_000:" in edit.new_text and "class Cart" in edit.new_text
+
+
+@pytest.mark.parametrize(
+    ("bad", "problem"),
+    [
+        (patch("not there", "x"), "appears 0 times"),
+        (patch("total", "x"), "exactly once"),
+        (patch("", "x"), "already exists"),
+        (patch("total > 10_000:", "total >"), "syntax error"),
+        (patch("KEY", "x", ".env"), "does not exist"),
+    ],
+)
+def test_coder_must_correct_a_bad_change(crew, bad, problem):
+    agents, model = crew(bad, patch("> 10_000", ">= 10_000"))
+    agents.write_patch(ISSUE, FOUND, PLAN, CoderMemory())
+    assert problem in model.requests[-1][1][-1]["content"]
+
+
+def test_windows_line_endings_are_kept(crew):
+    agents, _ = crew(patch("a = 1\nb = 2", "a = 1\nb = 3", "win.py"))
+    (agents.index.reader.root / "win.py").write_bytes(b"a = 1\r\nb = 2\r\n")
+    agents.index.update()
+    (edit,) = agents.write_patch(ISSUE, FOUND, PLAN, CoderMemory()).value.edits
+    assert edit.new_text == "a = 1\r\nb = 3\r\n"
+
+
+def test_planner_and_critic_answer_without_tools(crew):
+    agents, model = crew(
+        ("submit", {"files": ["shop/cart.py"], "approach": "Use >="}),
+        ("submit", {"approved": False, "reason": "Only satisfies the test"}),
+    )
+    assert agents.plan(ISSUE, FOUND, CoderMemory()).value.files == ["shop/cart.py"]
+    edit = FileEdit(path="shop/cart.py", new_text="x = 1\n")
+    verdict = agents.review(ISSUE, FOUND, [edit], CheckResult(passed=True)).value
+    assert not verdict.passed and "satisfies" in verdict.details
+    for _, _, options in model.requests:
+        assert [tool["function"]["name"] for tool in options["tools"]] == ["submit"]

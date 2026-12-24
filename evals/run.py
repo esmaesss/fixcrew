@@ -101,9 +101,13 @@ def solve(bug: Bug, mode: str, client: ModelClient) -> dict[str, Any]:
                         issue, index, client, sandbox
                     )
                     row |= {"tokens": tokens, "attempts": attempts, "models": models}
+                row["patch"] = [edit.model_dump() for edit in edits]
                 if row["claimed"]:
                     hidden = FileEdit(path="tests/test_hidden.py", new_text=bug.hidden_test)
-                    row["solved"] = sandbox.run_tests(hidden, edits).passed
+                    verdict = sandbox.run_tests(hidden, edits)
+                    row["solved"] = verdict.passed
+                    if not verdict.passed:
+                        row["hidden_test"] = verdict.details[-1500:]
         except ServiceError as error:
             row["reason"] = str(error)[:500]
         finally:
