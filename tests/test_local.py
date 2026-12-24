@@ -186,6 +186,14 @@ def test_a_failed_undo_leaves_everything_as_it_was(workspace, repo, fixed):
     assert git(repo, "status", "--porcelain") == ""
 
 
+def test_a_merge_in_progress_is_left_alone(workspace, repo, fixed):
+    run = confirm(workspace, "apply", fixed)
+    (repo / ".git/REVERT_HEAD").write_text(git(repo, "rev-parse", "HEAD"))
+    with pytest.raises(NotAllowed, match="in progress"):
+        workspace.prepare("undo", run.id)
+    assert (repo / ".git/REVERT_HEAD").exists()
+
+
 def test_plan_approval_continues_the_run(workspace, repo):
     (repo / ".fixcrew.yml").write_text("require_plan_approval: true\n")
     workspace.give_consent()
@@ -197,6 +205,24 @@ def test_plan_approval_continues_the_run(workspace, repo):
     with workspace._busy:  # Wait until the run is over.
         pass
     assert workspace.run(run.id).outcome == "pull_request"
+
+
+def test_existing_tests_are_locked_unless_allowed_for_one_run(workspace, repo):
+    class EditsTests(ShopAgents):
+        def write_patch(self, issue, investigation, plan, memory):
+            reply = super().write_patch(issue, investigation, plan, memory)
+            text = (self.repo / "tests/test_shop.py").read_text() + "\n# changed\n"
+            reply.value.edits.append(FileEdit(path="tests/test_shop.py", new_text=text))
+            return reply
+
+    workspace._make_agents = lambda on_use, settings: EditsTests(repo, on_use)
+    workspace.give_consent()
+    locked = workspace.start_run("Bug", wait=True)
+    assert locked.outcome == "report" and "existing tests cannot be changed" in locked.failures[0]
+    allowed = workspace.start_run("Bug", wait=True, may_edit_tests=True)
+    assert allowed.outcome == "pull_request"
+    confirm(workspace, "apply", allowed)
+    assert "# changed" in (repo / "tests/test_shop.py").read_text()
 
 
 def test_one_run_at_a_time(workspace):

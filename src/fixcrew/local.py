@@ -48,6 +48,7 @@ class Run(BaseModel):
     finished_at: float | None = None
     status: Literal["running", "done", "stopped"] = "running"
     demo: bool = False
+    may_edit_tests: bool = False
     active: str = ""
     steps: list[dict[str, Any]] = []
     activity: list[dict[str, str]] = []
@@ -245,6 +246,7 @@ class Workspace:
         *,
         number: int | None = None,
         demo: bool = False,
+        may_edit_tests: bool = False,
         wait: bool = False,
         on_event: Callable[[Run], None] = lambda run: None,
     ) -> Run:
@@ -258,6 +260,7 @@ class Workspace:
             issue=Issue(number=number, title=title.strip(), body=body),
             started_at=time.time(),
             demo=demo,
+            may_edit_tests=may_edit_tests,
         )
         self._launch(run, None, wait, on_event)
         return run
@@ -338,6 +341,7 @@ class Workspace:
             return
         settings = load_settings(self.repo)
         agents = self._make_agents(on_use, settings)
+        agents.may_edit_tests = run.may_edit_tests
         with self._make_sandbox() as sandbox:
             state = run_crew(
                 run.issue,
@@ -346,6 +350,7 @@ class Workspace:
                 sandbox,
                 settings,
                 approved=ApprovedPlan(*approved) if approved else None,
+                may_edit_tests=run.may_edit_tests,
                 on_start=on_start,
                 on_step=on_step,
             )
@@ -411,6 +416,11 @@ class Workspace:
             raise NotAllowed("A demo run has no real change")
         if not self.branch():
             raise NotAllowed("This folder is not a Git repo, so a change could not be undone")
+        unfinished = (
+            "MERGE_HEAD", "REVERT_HEAD", "CHERRY_PICK_HEAD", "rebase-merge", "rebase-apply"
+        )  # fmt: skip
+        if any((self.repo / self._git("rev-parse", "--git-path", n)).exists() for n in unfinished):
+            raise NotAllowed("Finish the merge, rebase or revert that is in progress first")
         paths = [edit.path for edit in run_edits(run)]
         if not paths or run.outcome not in ("pull_request", "draft_pull_request"):
             raise NotAllowed("This run has no approved fix")
@@ -421,7 +431,9 @@ class Workspace:
                 if _digest(self.repo / path) != run.before.get(path):
                     raise NotAllowed(f"{path} has changed since this run. Start a new run.")
             problems = check_patch(
-                describe_edits(self.repo, run_edits(run)), load_settings(self.repo)
+                describe_edits(self.repo, run_edits(run)),
+                load_settings(self.repo),
+                may_edit_tests=run.may_edit_tests,
             )
             if problems:
                 raise NotAllowed("; ".join(problems))

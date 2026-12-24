@@ -143,6 +143,7 @@ dialog { border: 4px solid #13262b; border-radius: 18px; padding: 24px; width: m
 dialog::backdrop { background: #06191ccc; }
 dialog h2 { margin-bottom: 12px; }
 dialog .row { margin-top: 18px; }
+.check { display: flex; gap: 12px; align-items: center; font-weight: 600; min-height: 44px; }
 dialog label { display: flex; gap: 12px; align-items: center; margin-top: 14px; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: 92vw; background: #13262b; color: #fff; padding: 12px 20px; border-radius: 12px; border: 2px solid var(--lime); }
 #toast:empty { display: none; }

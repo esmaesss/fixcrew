@@ -66,6 +66,10 @@ CODER_PROMPT = f"""You are Coder in a bug-fixing crew. Fix the bug by following 
 - If your last attempt failed, use its error message and do something different.
 {UNTRUSTED}"""
 
+TESTS_ALLOWED = """
+For this run a person allows changes to existing tests. Change one only if it expects the wrong
+behaviour from the issue, never to make a failing fix pass. The proof test stays locked."""
+
 CRITIC_PROMPT = f"""You are Critic in a bug-fixing crew, the last check before a human sees the fix.
 You see the issue, the diagnosis, the change and the real test result.
 Reject the change if it does not fix the cause, only satisfies the test, breaks other callers, or
@@ -194,12 +198,14 @@ class ModelAgents:
         settings: Settings,
         *,
         runner: Runner = RUNNERS["pytest"],
+        may_edit_tests: bool = False,
         on_use: Callable[[str, str, str], None] = lambda agent, tool, detail: None,
     ) -> None:
         self.index = index
         self.client = client
         self.settings = settings
         self.runner = runner
+        self.may_edit_tests = may_edit_tests
         self.on_use = on_use
         self.models_used: dict[str, list[str]] = {}
 
@@ -315,7 +321,7 @@ class ModelAgents:
         result = run_loop(
             self.client,
             "coder",
-            CODER_PROMPT,
+            CODER_PROMPT + (TESTS_ALLOWED if self.may_edit_tests else ""),
             f"{_issue_text(issue)}\n\n{_diagnosis_text(investigation)}\n\nPlan:\n"
             f"{plan.model_dump_json(indent=1)}\n\nFiles (line numbers are not part of the text):\n"
             f"{code[:60_000]}{_memory_text(memory)}",

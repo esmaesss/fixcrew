@@ -33,6 +33,7 @@ class Bug(BaseModel):
     title: Annotated[str, Field(max_length=300)] = ""
     body: Annotated[str, Field(max_length=20_000)] = ""
     demo: bool = False
+    may_edit_tests: bool = False
 
 
 class Token(BaseModel):
@@ -153,7 +154,8 @@ def create_app(workspace: Workspace, port: int = 8765) -> FastAPI:
     @app.post("/api/runs")
     def start(bug: Bug) -> dict[str, str]:
         title = "Demo" if bug.demo else bug.title
-        return {"id": workspace.start_run(title, bug.body, demo=bug.demo).id}
+        run = workspace.start_run(title, bug.body, demo=bug.demo, may_edit_tests=bug.may_edit_tests)
+        return {"id": run.id}
 
     @app.post("/api/runs/{run_id}/approve-plan")
     def approve(run_id: str) -> dict[str, str]:

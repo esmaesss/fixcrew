@@ -76,8 +76,13 @@ def is_test_file(path: str) -> bool:
     )
 
 
-def check_patch(changes: Sequence[FileChange], settings: Settings) -> list[str]:
-    """Return every rule the patch breaks. An empty list means it may be applied."""
+def check_patch(
+    changes: Sequence[FileChange], settings: Settings, *, may_edit_tests: bool = False
+) -> list[str]:
+    """Return every rule the patch breaks. An empty list means it may be applied.
+
+    `may_edit_tests` is a permission that a person gives for one run. It is not a setting.
+    """
     if not changes:
         return ["The patch does not change any file"]
 
@@ -99,6 +104,6 @@ def check_patch(changes: Sequence[FileChange], settings: Settings) -> list[str]:
                 path, TEST_CONFIG_PATTERNS
             ):
                 problems.append(f"{path}: test settings cannot be changed")
-            elif change.status != "added" and is_test_file(path):
+            elif change.status != "added" and is_test_file(path) and not may_edit_tests:
                 problems.append(f"{path}: existing tests cannot be changed")
     return problems

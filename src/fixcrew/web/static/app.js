@@ -174,6 +174,7 @@ async function crewPage() {
         <input id="title" maxlength="300" required placeholder="${t("Örnek: Tam 100 TL'lik sepetten kargo ücreti alınıyor", "Example: A cart of exactly 100.00 still pays for shipping")}"></div>
         <div><label for="body">${t("Ayrıntılar (isteğe bağlı)", "Details (optional)")}</label>
         <textarea id="body" placeholder="${t("Ne bekliyordun, ne oldu, hangi adımlarla?", "What did you expect, what happened, and how?")}"></textarea></div>
+        <label class="check"><input type="checkbox" id="tests"> ${t("Bu sefer mevcut testleri de değiştirebilir", "This time it may change existing tests too")}</label>
         <div class="row"><button class="main">${t("Ekibi çalıştır", "Start the crew")}</button><button type="button" id="demo">${t("Demoyu izle", "Watch the demo")}</button></div>
         <p class="meta">${t("Ekip dosyalarını değiştirmez. Hazır düzeltmeyi önce sen görür, sonra iki adımda onaylarsın.", "The crew does not change your files. You see the fix first and then confirm it in two steps.")}</p>
       </form>
@@ -186,7 +187,7 @@ async function crewPage() {
     attempt(async () => (location.hash = `#/runs/${(await (await api("/api/runs", "POST", bug)).json()).id}`));
   document.getElementById("bug").onsubmit = (event) => {
     event.preventDefault();
-    start({ title: document.getElementById("title").value, body: document.getElementById("body").value });
+    start({ title: document.getElementById("title").value, body: document.getElementById("body").value, may_edit_tests: document.getElementById("tests").checked });
   };
   document.getElementById("demo").onclick = () => start({ demo: true });
 }
@@ -226,7 +227,7 @@ function runDetails(run) {
   ].filter(Boolean).join("");
   const why = run.patch?.explanation;
   return `<div class="band"><div class="wide result"><div>
-    <section><div class="facts"><span class="tag ${tone}">${outcome}</span>${run.demo ? `<span class="tag">${t("Demo: yapay zekâ kullanılmadı, kod çalıştırılmadı", "Demo: no AI was used and no code was run")}</span>` : ""}${run.commit && !run.undone_by ? `<span class="tag yes">${t("Uygulandı", "Applied")}: ${e(run.commit.slice(0, 8))}</span>` : ""}${run.undone_by ? `<span class="tag">${t("Geri alındı", "Undone")}: ${e(run.undone_by.slice(0, 8))}</span>` : ""}</div>
+    <section><div class="facts"><span class="tag ${tone}">${outcome}</span>${run.demo ? `<span class="tag">${t("Demo: yapay zekâ kullanılmadı, kod çalıştırılmadı", "Demo: no AI was used and no code was run")}</span>` : ""}${run.may_edit_tests ? `<span class="tag">${t("Mevcut testleri değiştirebilir", "May change existing tests")}</span>` : ""}${run.commit && !run.undone_by ? `<span class="tag yes">${t("Uygulandı", "Applied")}: ${e(run.commit.slice(0, 8))}</span>` : ""}${run.undone_by ? `<span class="tag">${t("Geri alındı", "Undone")}: ${e(run.undone_by.slice(0, 8))}</span>` : ""}</div>
       <h1>${e(run.issue.title)}</h1>${run.issue.body ? `<p style="white-space:pre-wrap;margin-top:10px">${e(run.issue.body)}</p>` : ""}
       ${run.reason && run.outcome === "report" ? `<p class="notice">${e(run.reason)}</p>` : ""}
       ${buttons ? `<div class="row" style="margin-top:16px">${buttons}</div>` : ""}</section>
