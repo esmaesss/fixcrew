@@ -2,99 +2,134 @@ import pytest
 
 from fixcrew.cli import main
 from fixcrew.config import Settings
-from fixcrew.crew import ApprovedPlan, Reply, run_crew
-from fixcrew.demo import DEMO_ISSUE, DemoAgents
-from fixcrew.models import CheckResult, FileChange, Investigation
+from fixcrew.crew import ApprovedPlan, run_crew
+from fixcrew.demo import BUGGY_CODE, DEMO_ISSUE, DemoAgents, create_demo_repo
+from fixcrew.models import CheckResult, FileEdit, Investigation
+from fixcrew.ports import Reply, ServiceError
 
 OK = CheckResult(passed=True)
-FAILED = CheckResult(passed=False, details="boom")
+FAILED = CheckResult(passed=False, details="boom\nlong output")
 
 
-class FakeAgents(DemoAgents):
-    """Succeeds at once unless told otherwise. The last scripted verdict repeats."""
+class FakeCrew(DemoAgents):
+    """Agents and sandbox in one. Succeeds at once; the last scripted verdict repeats."""
 
-    def __init__(self, tests=(OK,), reviews=(OK,), patches=(), proven=True, diagnosed=True):
-        super().__init__()
-        self.tests, self.reviews, self.patches = list(tests), list(reviews), list(patches)
-        self.proven, self.diagnosed = proven, diagnosed
-        self.calls, self.feedback_seen = [], []
+    def __init__(self, tests=(OK,), reviews=(OK,), edits=(), proof=OK, down=None, **found):
+        self.tests, self.reviews, self.edits = list(tests), list(reviews), list(edits)
+        self.proof, self.down, self.found = proof, down, found
+        self.calls, self.memories, self.plan_memories, self.reviewed = [], [], [], []
+
+    def _call(self, name):
+        self.calls.append(name)
+        if name == self.down:
+            raise ServiceError("no answer")
 
     @staticmethod
     def _next(script):
         return script.pop(0) if len(script) > 1 else script[0]
 
     def investigate(self, issue):
-        self.calls.append("detective")
+        self._call("detective")
         reply = super().investigate(issue)
-        if self.proven:
-            return reply
-        diagnosis = reply.value.diagnosis if self.diagnosed else None
-        return Reply(Investigation(notes="Could not reproduce", diagnosis=diagnosis), reply.tokens)
+        return Reply(reply.value.model_copy(update=self.found), reply.tokens)
 
-    def plan(self, issue, investigation):
-        self.calls.append("planner")
-        return super().plan(issue, investigation)
+    def plan(self, issue, investigation, memory):
+        self._call("planner")
+        self.plan_memories.append(memory)
+        return super().plan(issue, investigation, memory)
 
-    def write_patch(self, issue, investigation, plan, feedback):
-        self.calls.append("coder")
-        self.feedback_seen.append(list(feedback))
-        reply = super().write_patch(issue, investigation, plan, feedback)
-        if self.patches:
-            changes = self._next(self.patches)
-            return Reply(reply.value.model_copy(update={"changes": changes}), reply.tokens)
+    def write_patch(self, issue, investigation, plan, memory):
+        self._call("coder")
+        self.memories.append(memory)
+        reply = super().write_patch(issue, investigation, plan, memory)
+        if self.edits:
+            patch = reply.value.model_copy(update={"edits": self._next(self.edits)})
+            return Reply(patch, reply.tokens)
         return reply
 
-    def run_tests(self, investigation, patch):
-        self.calls.append("tester")
-        return Reply(self._next(self.tests))
-
-    def review(self, issue, investigation, patch):
-        self.calls.append("critic")
+    def review(self, *args):
+        self._call("critic")
+        self.reviewed.append(args)
         return Reply(self._next(self.reviews), 600)
 
+    def confirm_bug(self, proof_test):
+        self._call("confirm")
+        return self.proof
 
-def run(agents, **kwargs):
-    settings = Settings(**kwargs.pop("settings", {}))
-    return run_crew(DEMO_ISSUE, agents, settings, **kwargs)
+    def run_tests(self, proof_test, edits):
+        self._call("tester")
+        return self._next(self.tests)
 
 
-def test_happy_path_order():
-    agents = FakeAgents()
-    result = run(agents)
+@pytest.fixture
+def run(tmp_path):
+    repo = create_demo_repo(tmp_path)
+
+    def run(crew, settings=None, **kwargs):
+        result = run_crew(DEMO_ISSUE, repo, crew, crew, Settings(**settings or {}), **kwargs)
+        assert (repo / "src" / "stats.py").read_text() == BUGGY_CODE  # Never touches the repo.
+        return result
+
+    run.repo = repo
+    return run
+
+
+def test_happy_path(run):
+    crew = FakeCrew()
+    result = run(crew)
     assert result["outcome"] == "pull_request"
-    assert agents.calls == ["detective", "planner", "coder", "tester", "critic"]
-    assert [step.agent for step in result["steps"]] == agents.calls
+    assert crew.calls == ["detective", "confirm", "planner", "coder", "tester", "critic"]
     assert result["tokens"] == 1200 + 400 + 900 + 600
 
 
-def test_failures_go_back_to_the_coder_with_feedback():
-    agents = FakeAgents(tests=[FAILED, OK], reviews=[FAILED, OK])
-    result = run(agents)
-    assert result["outcome"] == "pull_request"
-    assert result["attempts"] == 3
-    assert agents.feedback_seen == [[], ["Tests: boom"], ["Tests: boom", "Review: boom"]]
+def test_replans_once_after_two_failures(run):
+    crew = FakeCrew(tests=[FAILED])
+    result = run(crew, {"max_attempts": 6})
+    assert (result["outcome"], result["attempts"]) == ("report", 6)
+    steps = [call for call in crew.calls if call in ("planner", "coder")]
+    assert steps == ["planner", "coder", "coder", "planner", "coder", "coder", "coder", "coder"]
+    assert crew.plan_memories[0].last is None
+    assert crew.plan_memories[1].last.number == 2
+
+
+def test_coder_remembers_last_failure_in_full_and_older_ones_briefly(run):
+    crew = FakeCrew(tests=[FAILED, OK], reviews=[FAILED, OK])
+    assert run(crew)["outcome"] == "pull_request"
+    first, second, third = crew.memories
+    assert (first.last, first.earlier) == (None, [])
+    assert (second.last.source, second.last.details) == ("tests", FAILED.details)
+    assert second.last.edits[0].path == "src/stats.py"
+    assert third.last.source == "review"
+    assert third.earlier == ["Attempt 1 (tests): boom"]
+
+
+def test_critic_never_sees_the_coders_explanation(run):
+    crew = FakeCrew()
+    run(crew)
+    assert "Return early for an empty list" not in repr(crew.reviewed)
+    assert "Small change" not in repr(crew.reviewed)
 
 
 @pytest.mark.parametrize("script", [{"tests": [FAILED]}, {"reviews": [FAILED]}])
-def test_stops_after_three_attempts(script):
-    agents = FakeAgents(**script)
-    result = run(agents)
-    assert (result["outcome"], agents.calls.count("coder")) == ("report", 3)
+def test_stops_after_three_attempts(run, script):
+    crew = FakeCrew(**script)
+    assert run(crew)["outcome"] == "report"
+    assert crew.calls.count("coder") == 3
 
 
-def test_more_attempts_than_langgraphs_default_step_limit():
-    agents = FakeAgents(tests=[FAILED] * 39 + [OK])
-    assert run(agents, settings={"max_attempts": 40})["outcome"] == "pull_request"
+def test_more_attempts_than_langgraphs_default_step_limit(run):
+    crew = FakeCrew(tests=[FAILED] * 39 + [OK])
+    assert run(crew, {"max_attempts": 40})["outcome"] == "pull_request"
 
 
-def test_unlimited_attempts_still_stop_at_the_token_limit():
-    agents = FakeAgents(tests=[FAILED])
-    result = run(agents, settings={"max_attempts": "unlimited", "max_tokens_per_run": 50_000})
+def test_unlimited_attempts_still_stop_at_the_token_limit(run):
+    settings = {"max_attempts": "unlimited", "max_tokens_per_run": 50_000}
+    result = run(FakeCrew(tests=[FAILED]), settings)
     assert (result["outcome"], result["reason"]) == ("report", "Token limit reached")
     assert 50_000 <= result["tokens"] < 51_000
 
 
-def test_unlimited_attempts_still_stop_at_the_time_limit():
+def test_unlimited_attempts_still_stop_at_the_time_limit(run):
     now = [0.0]
 
     def clock():
@@ -102,73 +137,106 @@ def test_unlimited_attempts_still_stop_at_the_time_limit():
         return now[0]
 
     settings = {"max_attempts": "unlimited", "max_minutes_per_run": 10}
-    result = run(FakeAgents(tests=[FAILED]), settings=settings, clock=clock)
+    result = run(FakeCrew(tests=[FAILED]), settings, clock=clock)
     assert (result["outcome"], result["reason"]) == ("report", "Time limit reached")
 
 
-def test_limit_does_not_skip_the_critic():
-    agents = FakeAgents()
-    result = run(agents, settings={"max_tokens_per_run": 2500})
+def test_limit_does_not_skip_the_critic(run):
+    crew = FakeCrew()
+    assert run(crew, {"max_tokens_per_run": 2500})["outcome"] == "report"
+    assert "critic" not in crew.calls
+
+
+@pytest.mark.parametrize(
+    "edits, problem",
+    [
+        ([], "does not change"),
+        ([FileEdit(path="src/stats.py", new_text=BUGGY_CODE)], "does not change"),
+        ([FileEdit(path=".github/ci.yml", new_text="x")], "protected"),
+        ([FileEdit(path="../x.py", new_text="x")], "unsafe"),
+        ([FileEdit(path="tests/test_issue_1.py", new_text="x")], "proof test"),
+        ([FileEdit(path="tests/TEST_issue_1.py", new_text="x")], "proof test"),
+    ],
+)
+def test_blocked_patch_is_never_run(run, edits, problem):
+    crew = FakeCrew(edits=[edits])
+    assert run(crew)["outcome"] == "report"
+    assert "tester" not in crew.calls
+    assert problem in crew.memories[1].last.details
+
+
+def test_existing_test_is_locked_whatever_the_coder_claims(run):
+    (run.repo / "tests").mkdir()
+    (run.repo / "tests" / "test_old.py").write_text("def test_old(): assert True\n")
+    crew = FakeCrew(edits=[[FileEdit(path="tests/test_old.py", new_text="")]])
+    assert run(crew)["outcome"] == "report"
+    assert "existing tests" in crew.memories[1].last.details
+
+
+def test_proof_test_counts_towards_the_size_limit(run):
+    # The fix adds 2 lines and the proof test 5.
+    assert run(FakeCrew(), {"max_changed_lines": 6})["outcome"] == "report"
+    assert run(FakeCrew(), {"max_changed_lines": 7})["outcome"] == "pull_request"
+
+
+def test_detectives_claim_is_not_proof(run):
+    crew = FakeCrew(proof=CheckResult(passed=False, details="the test passed"))
+    result = run(crew)
     assert result["outcome"] == "report"
-    assert "critic" not in agents.calls
+    assert crew.calls == ["detective", "confirm"]
+    assert result["investigation"].proof_test is None
+    assert "the test passed" in result["investigation"].notes
 
 
-def test_blocked_patch_is_never_tested():
-    bad = [FileChange(path=".github/workflows/ci.yml", status="modified")]
-    agents = FakeAgents(patches=[bad])
-    assert run(agents)["outcome"] == "report"
-    assert "tester" not in agents.calls
-    assert "protected file" in agents.feedback_seen[1][0]
+@pytest.mark.parametrize("path", ["src/stats.py", "src/helper.py", "conftest.py", "../test_x.py"])
+def test_proof_must_be_a_new_test_file(run, path):
+    crew = FakeCrew(proof_test=FileEdit(path=path, new_text="x"))
+    assert run(crew)["outcome"] == "report"
+    assert crew.calls == ["detective"]
 
 
-@pytest.mark.parametrize("status", ["added", "modified", "deleted"])
-def test_coder_cannot_touch_the_proof_test(status):
-    agents = FakeAgents(patches=[[FileChange(path="tests/test_issue_1.py", status=status)]])
-    assert run(agents)["outcome"] == "report"
-    assert "tester" not in agents.calls
-
-
-def test_empty_patch_is_blocked_even_with_a_proof_test():
-    agents = FakeAgents(patches=[[]])
-    assert run(agents)["outcome"] == "report"
-    assert "tester" not in agents.calls
-
-
-def test_proof_test_counts_towards_the_size_limit():
-    agents = FakeAgents()  # 2 changed lines plus a 5 line proof test
-    assert run(agents, settings={"max_changed_lines": 6})["outcome"] == "report"
-    assert run(FakeAgents(), settings={"max_changed_lines": 7})["outcome"] == "pull_request"
-
-
-def test_unproven_bug_leaves_the_code_alone_by_default():
-    agents = FakeAgents(proven=False)
-    assert run(agents)["outcome"] == "report"
-    assert agents.calls == ["detective"]
-
-
-def test_unproven_bug_can_become_a_draft_but_never_a_normal_pr():
+def test_unproven_bug_can_become_a_draft_but_never_a_normal_pr(run):
     draft = {"unproven_fix": "draft_pr"}
-    assert run(FakeAgents(proven=False), settings=draft)["outcome"] == "draft_pull_request"
-    agents = FakeAgents(proven=False, diagnosed=False)
-    assert run(agents, settings=draft)["outcome"] == "report"
-    assert agents.calls == ["detective"]
+    result = run(FakeCrew(proof=FAILED), draft)
+    assert result["outcome"] == "draft_pull_request"
+    crew = FakeCrew(diagnosis=None, proof_test=None)
+    assert run(crew, draft)["outcome"] == "report"
+    assert crew.calls == ["detective"]
 
 
-def test_plan_approval_pauses_and_resumes():
+@pytest.mark.parametrize("down", ["detective", "confirm", "planner", "coder", "tester", "critic"])
+def test_service_failure_ends_in_a_report_that_keeps_the_findings(run, down):
+    result = run(FakeCrew(down=down))
+    assert result["outcome"] == "report"
+    assert "no answer" in result["reason"]
+    assert ("investigation" in result) == (down not in ("detective", "confirm"))
+
+
+def test_plan_approval_pauses_and_resumes(run):
     settings = {"require_plan_approval": True}
-    first = FakeAgents()
-    paused = run(first, settings=settings)
+    first = FakeCrew()
+    paused = run(first, settings)
     assert paused["outcome"] == "awaiting_plan_approval"
-    assert first.calls == ["detective", "planner"]
+    assert "coder" not in first.calls
 
-    second = FakeAgents()
-    approved = ApprovedPlan(paused["investigation"], paused["plan"])
-    assert run(second, settings=settings, approved=approved)["outcome"] == "pull_request"
+    approved = ApprovedPlan(paused["investigation"], paused["proven"], paused["plan"])
+    second = FakeCrew()
+    assert run(second, settings, approved=approved)["outcome"] == "pull_request"
     assert second.calls == ["coder", "tester", "critic"]
+
+    third = FakeCrew(tests=[FAILED])  # A changed plan needs a new approval.
+    assert run(third, settings, approved=approved)["outcome"] == "awaiting_plan_approval"
+    assert third.calls == ["coder", "tester", "coder", "tester", "planner"]
+
+
+def test_proof_without_diagnosis_is_invalid():
+    with pytest.raises(ValueError):
+        Investigation(notes="x", proof_test=FileEdit(path="tests/test_x.py", new_text="x"))
 
 
 def test_demo_command(capsys):
     assert main(["demo"]) == 0
     output = capsys.readouterr().out
     assert "no AI model is used" in output
+    assert "new plan ready" in output
     assert "Outcome: pull_request" in output

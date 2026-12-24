@@ -63,24 +63,25 @@ class Issue(BaseModel):
     body: str = ""
 
 
+class FileEdit(BaseModel):
+    """The new full text of a file, or None to delete it. A move is a delete plus a write."""
+
+    path: Text
+    new_text: str | None
+
+
 class Investigation(BaseModel):
-    """The Detective's result. `proof_test` is the new test that fails because of the bug."""
+    """The Detective's result. `proof_test` is a new test that should fail because of the bug."""
 
     notes: Text
     diagnosis: Diagnosis | None = None
-    proof_test: FileChange | None = None
+    proof_test: FileEdit | None = None
 
     @model_validator(mode="after")
     def _check_proof(self) -> Self:
         if self.proof_test and not self.diagnosis:
             raise ValueError("a proof test needs a diagnosis")
-        if self.proof_test and self.proof_test.status != "added":
-            raise ValueError("the proof test must be a new file")
         return self
-
-    @property
-    def proven(self) -> bool:
-        return self.proof_test is not None
 
 
 class Plan(BaseModel):
@@ -90,12 +91,38 @@ class Plan(BaseModel):
 
 
 class Patch(BaseModel):
-    changes: list[FileChange]
+    edits: list[FileEdit]
     explanation: FixExplanation
 
 
 class CheckResult(BaseModel):
-    """The Tester's or the Critic's verdict, with details the Coder can act on."""
+    """A verdict from the sandbox or the Critic, with details the Coder can act on."""
 
     passed: bool
     details: str = ""
+
+
+class FailedAttempt(BaseModel):
+    """A patch that did not work and why."""
+
+    number: Annotated[int, Field(ge=1)]
+    source: Literal["rules", "tests", "review"]
+    details: str
+    edits: list[FileEdit]
+
+    def summary(self) -> str:
+        first_line = next(iter(self.details.strip().splitlines()), "no details")
+        return f"Attempt {self.number} ({self.source}): {first_line[:200]}"
+
+
+class CoderMemory(BaseModel):
+    """What the Coder remembers: the last failure in full, older ones as one line each."""
+
+    last: FailedAttempt | None = None
+    earlier: list[str] = []
+
+    @classmethod
+    def from_failures(cls, failures: list[FailedAttempt]) -> Self:
+        if not failures:
+            return cls()
+        return cls(last=failures[-1], earlier=[failure.summary() for failure in failures[:-1]])

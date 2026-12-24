@@ -2,6 +2,7 @@
 
 import argparse
 import sys
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -12,16 +13,19 @@ from fixcrew.config import ConfigError, Settings, load_settings
 def run_demo() -> int:
     # Imported here so that the other commands start without loading LangGraph.
     from fixcrew.crew import run_crew
-    from fixcrew.demo import DEMO_ISSUE, DemoAgents
+    from fixcrew.demo import DEMO_ISSUE, DemoAgents, DemoSandbox, create_demo_repo
 
-    print("DEMO: scripted agents, no AI model is used\n")
+    print("DEMO: scripted agents, no AI model is used and no code is run\n")
     print(f"Issue #{DEMO_ISSUE.number}: {DEMO_ISSUE.title}")
-    result = run_crew(
-        DEMO_ISSUE,
-        DemoAgents(),
-        Settings(),
-        on_step=lambda step: print(f"  {step.agent:<10} {step.result}"),
-    )
+    with tempfile.TemporaryDirectory() as folder:
+        result = run_crew(
+            DEMO_ISSUE,
+            create_demo_repo(Path(folder)),
+            DemoAgents(),
+            DemoSandbox(),
+            Settings(),
+            on_step=lambda step: print(f"  {step.agent:<10} {step.result}"),
+        )
     print(f"\nOutcome: {result['outcome']} ({result['reason']})")
     return 0
 

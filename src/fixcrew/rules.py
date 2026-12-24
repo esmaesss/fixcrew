@@ -32,7 +32,7 @@ TEST_CONFIG_FILES = {
 }
 
 
-def _is_unsafe(path: str) -> bool:
+def is_unsafe_path(path: str) -> bool:
     """True for paths that could point outside the repo or hide their real target."""
     return (
         path.startswith("/")
@@ -55,7 +55,7 @@ def _matches(path: str, patterns: Iterable[str]) -> bool:
     return False
 
 
-def _is_test_file(path: str) -> bool:
+def is_test_file(path: str) -> bool:
     parts = PurePosixPath(path.lower()).parts
     name = parts[-1]
     return (
@@ -81,12 +81,12 @@ def check_patch(changes: Sequence[FileChange], settings: Settings) -> list[str]:
     protected = (*ALWAYS_PROTECTED, *settings.protected_paths)
     for change in changes:
         for path in filter(None, (change.path, change.old_path)):
-            if _is_unsafe(path):
+            if is_unsafe_path(path):
                 problems.append(f"{path}: unsafe path")
             elif _matches(path, protected):
                 problems.append(f"{path}: protected file")
             elif PurePosixPath(path.lower()).name in TEST_CONFIG_FILES:
                 problems.append(f"{path}: test settings cannot be changed")
-            elif change.status != "added" and _is_test_file(path):
+            elif change.status != "added" and is_test_file(path):
                 problems.append(f"{path}: existing tests cannot be changed")
     return problems

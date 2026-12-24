@@ -1,0 +1,62 @@
+"""What the workflow needs from the outside world. It knows no provider or tool by name."""
+
+from dataclasses import dataclass
+from typing import Protocol
+
+from fixcrew.models import (
+    CheckResult,
+    CoderMemory,
+    FileEdit,
+    Investigation,
+    Issue,
+    Patch,
+    Plan,
+)
+
+
+class ServiceError(Exception):
+    """A model or the sandbox is still failing after its own retries and fallbacks."""
+
+
+@dataclass(frozen=True)
+class Reply[T]:
+    """An agent's answer and the tokens it used."""
+
+    value: T
+    tokens: int = 0
+
+
+class Agents(Protocol):
+    """The four crew members that use an AI model."""
+
+    def investigate(self, issue: Issue) -> Reply[Investigation]: ...
+
+    def plan(
+        self, issue: Issue, investigation: Investigation, memory: CoderMemory
+    ) -> Reply[Plan]: ...
+
+    def write_patch(
+        self, issue: Issue, investigation: Investigation, plan: Plan, memory: CoderMemory
+    ) -> Reply[Patch]: ...
+
+    def review(
+        self,
+        issue: Issue,
+        investigation: Investigation,
+        edits: list[FileEdit],
+        tests: CheckResult,
+    ) -> Reply[CheckResult]:
+        """Judge the edits. The Coder's explanation is withheld so it cannot persuade."""
+        ...
+
+
+class Sandbox(Protocol):
+    """Runs the repo's code in isolation. Uses no AI model, so results cannot be made up."""
+
+    def confirm_bug(self, proof_test: FileEdit) -> CheckResult:
+        """Pass if the proof test really fails on the unchanged code."""
+        ...
+
+    def run_tests(self, proof_test: FileEdit | None, edits: list[FileEdit]) -> CheckResult:
+        """Pass if the proof test passes and no test that used to pass is broken."""
+        ...

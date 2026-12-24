@@ -1,6 +1,6 @@
 # FixCrew: Yazılım Gereksinimleri Belgesi (SRS)
 
-Sürüm 0.3 · 2026-12-24 · Kaynak: [KARARLAR.md](KARARLAR.md)
+Sürüm 0.7 · 2026-12-24 · Kaynak: [KARARLAR.md](KARARLAR.md)
 
 Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
@@ -8,6 +8,10 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
+| 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
+| 0.6 | Derin sohbet ve uzman ajan (K-52, K-53) |
+| 0.5 | Model seçimi, sohbetin kapsamı, katmanlar (K-13 değişti, K-45 ile K-51) |
+| 0.4 | Ajan mimarisi (K-41 ile K-44) |
 | 0.3 | Soru yetkisi okuma erişimine açıldı (K-24), kanıtsız durumda isteğe bağlı taslak PR (K-26), ayrı soru limiti (K-28) |
 | 0.2 | FixPilot ile birleştirme (K-31 ile K-40), TypeScript, v1.0 adımları |
 | 0.1 | İlk taslak |
@@ -63,6 +67,8 @@ flowchart TD
     T -- Geçti --> E[Eleştirmen]
     E -- Reddetti, hak var --> C
     E -- Onayladı --> PR[PR aç, insan inceler]
+    T -- 2. başarısızlık, bir kez --> P
+    E -- 2. başarısızlık, bir kez --> P
     T -- Hak bitti --> R
     E -- Hak bitti --> R
 ```
@@ -75,12 +81,12 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-01** Düzeltme yalnızca `ai-fix` etiketi eklendiğinde başlar. (K-04)
 - **FR-02** Etiketi koyan kişinin yazma yetkisi GitHub API'sinden ayrıca doğrulanır. Etiket koyabilmek yeterli sayılmaz, çünkü triage rolü de etiket koyabilir. (K-05)
 - **FR-03** Yetki yoksa veya doğrulanamıyorsa model çağrısı yapılmadan durulur. (K-05)
-- **FR-04** Private repoda `allow_private: true` yoksa çalışma durur ve gizlilik uyarısı ile açma yöntemi yazılır. Uyarı, kodun model sağlayıcılarına gönderileceğini ve ücretsiz Gemini katmanında içeriğin Google ürünlerini geliştirmekte kullanılabileceğini belirtir. (K-03)
+- **FR-04** Private repoda `allow_private: true` yoksa çalışma durur ve gizlilik uyarısı ile açma yöntemi yazılır. Uyarı, kodun model sağlayıcılarına gönderileceğini ve ücretsiz NVIDIA ve Gemini erişiminde içeriğin kaydedilip ürün geliştirmede kullanılabileceğini belirtir. (K-03)
 - **FR-05** Repo başına günlük varsayılan 10 düzeltme ve ayrı olarak 30 soru sınırı uygulanır. Bir kişi günde en fazla 5 soru sorabilir. (K-21, K-28)
 - **FR-06** Aynı issue için aynı anda tek çalışma yürür. Çalışma bitince `ai-fix` etiketi kaldırılır; yeniden eklemek yeni çalışma başlatır. (K-04)
 
 ### 3.2 Ajanlar
-- **FR-07 Dedektif** ilgili kodu bulur, hatanın nedenini açıklar ve kanıt testi yazar. Test düzeltmeden önce, beklenen nedenle başarısız olmalıdır. (K-08, K-19)
+- **FR-07 Dedektif** ilgili kodu bulur, hatanın nedenini açıklar ve kanıt testi yazar. Test düzeltmeden önce, beklenen nedenle başarısız olmalıdır. Bunu Dedektif'in beyanı değil, testin kutudaki gerçek sonucu belirler. (K-08, K-19)
 - **FR-08** Hata kanıtlanamazsa varsayılan olarak kod değiştirilmez; denenenler ve gereken bilgiler issue'ya yazılır. `unproven_fix: draft_pr` ise ve olası bir neden bulunduysa düzeltme, "hata kanıtlanmadı" uyarılı taslak PR olarak sunulur. (K-16, K-26)
 - **FR-09 Planlayıcı** değişecek dosyaları, yaklaşımı ve riskleri içeren kısa bir plan çıkarır. (K-08)
 - **FR-10** `require_plan_approval: true` ise plan yazılır ve çalışma biter. Yazma yetkili biri `ai-fix-approved` etiketini koyunca onaylanan planla sürer. (K-06, K-27)
@@ -104,7 +110,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-22** Başarıda ayrı bir dalda PR açılır. PR; hatanın nedenini, değişikliği, test sonuçlarını, deneme sayısını ve token kullanımını içerir, issue'ya bağlanır. (K-06, K-19)
 - **FR-23** Birleştirme veya PR onaylama işlemi kodda bulunmaz. (K-16)
 - **FR-24** Başarısızlıkta bulunan neden, denenen çözümler, son test hatası ve öneriler issue'ya yazılır. (K-12)
-- **FR-25** Her çalışmada tek bir durum yorumu açılır ve adımlar ilerledikçe güncellenir. (K-22)
+- **FR-25** Her çalışmada tek bir durum yorumu açılır ve adımlar ilerledikçe güncellenir. Yorum deneme sayısını ve her ajanın durumunu gösterir. (K-22, K-59)
 - **FR-26** Bot issue'nun dilinde yazar; dil anlaşılamazsa İngilizce kullanır. (K-22)
 
 ### 3.6 Soru-cevap ve RAG
@@ -116,8 +122,8 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-32** Hatanın nedeni ve iyileştirme fikirleri de `/ask` ile sorulabilir; fikirler, doğrulanmış bilgiden ayrı gösterilir. (K-19)
 
 ### 3.7 Modeller
-- **FR-33** Gemini anahtarı yoksa çalışma açık bir kurulum mesajıyla durur. (K-13)
-- **FR-34** NIM anahtarı varsa Eleştirmen NIM modeli, yoksa ayrı bağlamla Gemini kullanır. (K-13)
+- **FR-33** NVIDIA anahtarı yoksa çalışma açık bir kurulum mesajıyla durur. (K-13)
+- **FR-34** Görevler K-45'teki modellere dağıtılır. Gemini anahtarı yoksa Planlayıcı ve Eleştirmen GLM-5.3-Flash kullanır. (K-45, K-46)
 - **FR-35** Model adları ayarlanabilir; kod tek bir modele bağlanmaz. (K-13)
 
 ### 3.8 Anlatım, ipuçları ve komut satırı
@@ -125,7 +131,36 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-37** ruff ve bandit bulguları ajanlara ipucu olarak verilir. Bu bulgular tek başına hata kanıtı sayılmaz. (K-32)
 - **FR-38** `fixcrew` komutu akışı yerelde çalıştırabilir ve soru cevaplayabilir; GitHub'a bir şey göndermez. (K-33)
 
-### 3.9 v2 gereksinimleri
+### 3.9 Ajan mimarisi
+- **FR-43** Ajanlar yalnızca ortak durumdaki, şeması doğrulanan formlarla bilgi paylaşır. (K-41)
+- **FR-44** Dedektif ve Kodcu repoda salt okunur arama ve dosya okuma araçlarını kullanabilir; Planlayıcı ve Eleştirmen araç kullanmaz. (K-42)
+- **FR-45** Testçi model çağırmaz. (K-42)
+- **FR-46** 2 başarısız denemeden sonra Planlayıcı, başarısızlık bilgisiyle bir kez yeni plan yapar. (K-43)
+- **FR-47** Kodcu son yamayı ve son hatayı tam, öncekileri tek satırlık özet olarak görür. (K-44)
+
+- **FR-48** Eleştirmen issue'yu, teşhisi, yamayı ve test sonucunu görür; Kodcu'nun açıklamasını görmez. (K-50)
+- **FR-49** Geçici servis hatasında en fazla 4 kez beklenip yeniden denenir, sonra yedek modele geçilir. O da başarısızsa bulgu raporu yazılır. Yedek kullanımı PR'da belirtilir. (K-51)
+- **FR-50** Çekirdek model, kutu, arama ve GitHub'a yalnızca arayüzler üzerinden erişir. (K-49)
+
+### 3.10 Sohbetin cevaplayacağı sorular
+- **FR-51** Genel bilgi soruları (diller, dosya sayısı, klasörler) modelin tahminiyle değil, repodan hesaplanan istatistikle cevaplanır; hesap yöntemi kanıt olarak gösterilir. (K-48)
+- **FR-52** Adı verilen sınıf veya fonksiyon tam adıyla bulunur, tamamı okunur ve çalışma mantığı satır bağlantılarıyla anlatılır. Aynı adda birden çok sonuç varsa hepsi belirtilir. (K-48)
+- **FR-53** "Panelde neler var?" gibi geniş sorularda README, sayfa/rota dosyaları ve ilgili bileşenler birlikte taranır. (K-48)
+- **FR-54** README ile kod çelişirse cevap ikisini de gösterir ve çelişkiyi belirtir. (K-47, K-48)
+- **FR-55** Arama kod, belge, issue ve PR kaynaklarını kapsar; her kanıtın kaynağı belirtilir. (K-47)
+
+- **FR-56** Tek aramayla kanıtlanamayan sorular uzman ajana iletilir. Uzman salt okunur araçlarla birden çok adımda arama yapar, dosya okur ve çağrı zincirini izler. (K-52, K-53)
+- **FR-57** Mimari, çalışma prensibi, backend, frontend, veritabanı ve yetkilendirme soruları cevaplanır. "ACID kullanıyor mu?" gibi sorularda veritabanının sağladığı ile kodun gerçekten kullandığı (ör. transaction) ayrı belirtilir. (K-52)
+- **FR-58** Var/yok sorularında "yok" cevabı, nerelere ve hangi adlarla bakıldığını gösterir. Arama yetersizse kesin "yok" denmez. (K-52)
+- **FR-59** Kod çalıştırılmadan izlenerek çıkarılan davranış, cevapta "kod okunarak çıkarıldı" diye belirtilir. (K-52)
+
+- **FR-60** Uzman ajan Kimi K3.1 Pro ile, soru başına en fazla 15 adım ve 5 dakika çalışır. Sınırda bulduklarını ve eksik kalanı yazar. (K-54)
+- **FR-61** Klasörleri, giriş noktalarını, veritabanını ve ana akışları içeren proje haritası saklanır; kod değişince yalnızca etkilenen kısmı yenilenir. (K-55)
+- **FR-62** Sohbet Python, JavaScript, TypeScript, HTML ve CSS dosyalarını anlamlı parçalara bölerek okur. (K-56)
+- **FR-63** Sohbet ajanlarının yalnızca okuma araçları vardır; anahtarlar modele verilmez, kod çalıştırılmaz. (K-57)
+- **FR-64** Aynı issue'daki önceki soru-cevaplar bağlama eklenir. Ayrılan alan dolunca en eskiler çıkarılır; başka issue'ların geçmişi kullanılmaz. (K-58)
+
+### 3.11 v2 gereksinimleri
 - **FR-39** PR inceleme modu, değişen satırlardaki hataları açıklar ve düzeltmeleri GitHub önerisi olarak sunar; önerileri insan uygular. (K-38)
 - **FR-40** Web paneli yalnızca localhost'ta dinler; geçmişi, değişiklikleri ve sohbeti gösterir. (K-20, K-39)
 - **FR-41** Panelden uygulanan her düzeltme ayrı bir commit olur; geri alma, geçmişi silmeden revert commit'i ile yapılır. (K-39)
@@ -168,7 +203,7 @@ max_changed_lines: 200
 protected_paths: []
 ```
 
-Anahtarlar bu dosyaya yazılmaz; GitHub Secrets'ta `GEMINI_API_KEY` (zorunlu) ve `NVIDIA_API_KEY` (isteğe bağlı) olarak tutulur.
+Anahtarlar bu dosyaya yazılmaz; GitHub Secrets'ta `NVIDIA_API_KEY` (zorunlu) ve `GEMINI_API_KEY` (önerilen) olarak tutulur.
 
 ## 6. Ölçüm (K-23, K-30)
 
@@ -212,6 +247,7 @@ Anahtarlar bu dosyaya yazılmaz; GitHub Secrets'ta `GEMINI_API_KEY` (zorunlu) ve
 - Public repoda okuma erişimi herkeste vardır, yani GitHub hesabı olan herkes soru sorup günlük 30 hakkı ve sahibinin API kotasını tüketebilir. Kişi başına 5 soru sınırı bunu azaltır ama birden fazla hesabı engellemez. README bunu ve `ask_permission: write` seçeneğini belirtecek. (K-24)
 - GitHub Actions'ın PR açabilmesi için repo ayarından izin verilmesi gerekebilir. Action'ın kendi token'ıyla açılan PR'lar diğer workflow'ları kendiliğinden başlatmayabilir. Güncel davranış doğrulanıp README'ye yazılacak.
 - Ücretsiz Gemini ve NIM hız limitleri çalışmayı yavaşlatabilir. Bekleme ve yeniden deneme süre limitine dahildir.
-- NIM'in ücretsiz erişimi prototip, araştırma, geliştirme ve test içindir. README bunu belirtecek. (K-13)
+- NVIDIA'nın ücretsiz erişimi prototip, araştırma, geliştirme ve test içindir; gönderilen içerik kaydedilebilir ve modeller listeden kaldırılabilir. Zorunlu servis olduğu için README bunu öne çıkaracak. (K-13)
+- Seçilen modellerin ücretsiz uçları ve Gemini'nin günlük limiti kendi anahtarımızla 4. adımda sınanacak. Nemotron Embed'in kod aramadaki başarısı ölçülecek. (K-45)
 - Bazı repoların testleri internet veya ek servis ister. v1 bunları desteklemez ve nedenini raporlar. (K-14)
 - FixCrew adının marka uygunluğu araştırılmadı; yalnızca PyPI, Marketplace ve GitHub'da ad araması yapıldı.

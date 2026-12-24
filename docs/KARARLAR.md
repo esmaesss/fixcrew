@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-24 · Durum: Kararların hepsi (K-01 ile K-40 arası) Esma tarafından onaylandı
+Tarih: 2026-12-24 · Durum: Kararların hepsi (K-01 ile K-59 arası) Esma tarafından onaylandı
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -20,7 +20,7 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-10 | Deneme sayısı | Varsayılan 3; kullanıcı sınırsıza kadar artırabilir. |
 | K-11 | Harcama | Token ve süre limiti dolunca her durumda durur. Limitler ayarlanabilir. |
 | K-12 | Çözülemezse | Bulgular issue'ya yazılır. |
-| K-13 | Modeller | Gemini zorunlu, NVIDIA NIM önerilen ek. NIM varsa Eleştirmen onu kullanır. |
+| K-13 | Modeller | NVIDIA anahtarı zorunlu, Gemini önerilen ek (araştırma sonrası değişti, önce tersiydi). Bütün modellere istek atılır, yerele model indirilmez. Görev dağılımı: K-45. |
 | K-14 | Kod çalıştırma | İnternetsiz ve anahtarları görmeyen Docker kutusunda. |
 | K-15 | Yasak dosyalar | `.github/`, gizli dosyalar ve kullanıcının listesi. |
 | K-16 | Birleştirme | FixCrew kendi PR'ını asla birleştirmez. |
@@ -62,3 +62,32 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-28 | Günlük sayım | Günde 10 düzeltme ve ayrıca 30 soru; kişi başına günde en fazla 5 soru; hepsi ayarlanabilir; gün UTC'ye göre | Soru sormak düzeltme hakkını bitirmesin. |
 | K-29 | Boyut sayımı | Yeni testler de 5 dosya ve 200 satıra dahil | PR'ın tamamı kolay okunur kalsın. |
 | K-30 | SWE-bench kapsamı | Tamamı değil, önceden sabitlenmiş 20 görevlik alt küme | Maliyet ve süre. |
+
+## Ajan mimarisi (onaylandı)
+
+| No | Konu | Karar |
+|---|---|---|
+| K-41 | Haberleşme | Ajanlar doğrudan sohbet etmez; ortak LangGraph durumuna yapılandırılmış formlar yazar. Sırayı kod belirler. Canlı yorum bunu ekip konuşması gibi gösterebilir. |
+| K-42 | Özgürlük | Dedektif ve Kodcu repoda arama yapıp dosya okuyabilir. Planlayıcı ve Eleştirmen tek seferde cevap verir. Testçi yapay zekâ değildir, testleri çalıştıran koddur. |
+| K-43 | Yeniden planlama | 2 başarısız denemeden sonra iş bir kez Planlayıcı'ya döner; sonraki deneme yeni planla yapılır. |
+| K-44 | Kodcu'nun hafızası | Son yama ve son hata tam, daha eskiler tek satırlık özet olarak verilir. |
+
+## Modeller, RAG ve genel mimari (onaylandı)
+
+| No | Konu | Karar |
+|---|---|---|
+| K-45 | Görev başına model | Dedektif ve Kodcu: Kimi K3.1 Pro (NVIDIA). Planlayıcı ve Eleştirmen: Gemini 4 Hydrogen. Sohbet: GLM-5.3-Flash (NVIDIA). Kod arama: Nemotron 3.5 Embed 8B (NVIDIA). Yedek: MiniMax M3.1 Flash (NVIDIA). Hepsi ayarlanabilir; seçimler kendi ölçümümüzle sınanır. |
+| K-46 | Gemini anahtarı yoksa | Planlayıcı ve Eleştirmen GLM-5.3-Flash kullanır. |
+| K-47 | Bilgi kaynakları | Tek arama motoru, iki kaynak: kod ve proje bilgisi (README, belgeler, issue'lar, PR'lar). İndeks yerel SQLite dosyasında; kelime ve anlam araması birlikte. Ajanlar da aynı motoru kullanır. |
+| K-48 | Sohbetin cevaplayacağı sorular | Genel bilgi ("en çok hangi dil kullanılmış?"), belirli kod ("şu class'taki şu fonksiyon nasıl çalışıyor?") ve özellik özeti ("kullanıcı panelinde neler var?"). Cevap hem koddan hem README gibi belgelerden üretilir ve her zaman kanıt gösterir. |
+| K-49 | Katmanlar | Girişler, çekirdek ve bağlantılar ayrıdır. Çekirdek Gemini'yi, NVIDIA'yı veya GitHub'ı doğrudan tanımaz. |
+| K-50 | Eleştirmenin gördükleri | Issue, teşhis, yama ve test sonucu. Kodcu'nun açıklamasını görmez; o açıklama PR'da insana gösterilir. |
+| K-51 | Servis hataları | En fazla 4 yeniden deneme, sonra yedek model. O da olmazsa bulgular issue'ya yazılır. Yedek kullanıldıysa PR'da belirtilir. |
+| K-52 | Sohbetin derinliği | Sohbet projeyi kodu anlayan bir insan gibi bilir: mimari, çalışma prensipleri, backend, frontend, veritabanı (ör. ACID), roller (ör. superadmin var mı?), butonlar. Kodun akışını adım adım izleyerek anlatabilir. Hızdan çok doğruluk önemlidir. |
+| K-53 | Uzmana devretme | Arama tek başına yetmezse soru, kodu anlayan bir uzman ajana iletilir. Uzman repoyu araştırıp cevabı üretir, sohbet kanıtlarıyla kullanıcıya sunar. |
+| K-54 | Uzman ajan | Kimi K3.1 Pro kullanır; soru başına en fazla 15 adım ve 5 dakika. Dolunca bulduklarını ve eksik kalanı söyler. Basit sorular GLM-5.3-Flash'ta kalır. |
+| K-55 | Proje haritası | Bir kez çıkarılıp saklanır; kod değişince yalnızca ilgili kısmı yenilenir. |
+| K-56 | Sohbet dilleri | v1'den itibaren Python, JavaScript, TypeScript, HTML ve CSS. Hata düzeltme v1'de yalnızca Python'dur (K-18). |
+| K-57 | Sohbet güvenliği | Modele anahtar verilmez; sohbet yalnızca okur, kod çalıştırmaz. |
+| K-58 | Sohbet hafızası | Aynı issue'daki önceki sorular hatırlanır, başka issue'lara karışmaz. Soru sayısı sınırı yoktur; ayrılan bağlam alanı dolunca en eski konuşmalar düşer. |
+| K-59 | Canlı yorum görünümü | Deneme sayısı ve her ajan için durum simgeli satır: tamamlandı, çalışıyor, bekliyor. |
