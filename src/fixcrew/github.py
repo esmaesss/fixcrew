@@ -1,0 +1,618 @@
+"""Run FixCrew inside GitHub Actions: labels, `/ask`, a live comment and pull requests.
+
+There is no code here that merges or approves anything.
+"""
+
+import base64
+import json
+import os
+import re
+import subprocess
+import time
+import zlib
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+import httpx
+
+from fixcrew.agents import ModelAgents
+from fixcrew.chat import RepoChat, is_turkish
+from fixcrew.config import ConfigError, Settings, load_settings
+from fixcrew.crew import ApprovedPlan, CrewState, Step, run_crew
+from fixcrew.index import RepoIndex, cache_folder
+from fixcrew.llm import ModelClient, load_keys
+from fixcrew.loop import Tool
+from fixcrew.models import FileEdit, Investigation, Issue, Plan
+from fixcrew.ports import ServiceError
+from fixcrew.reader import RepoReader
+from fixcrew.sandbox import DockerSandbox
+
+FIX_LABEL = "ai-fix"
+APPROVED_LABEL = "ai-fix-approved"
+BOT = "github-actions[bot]"
+MARK = re.compile(r"<!-- fixcrew:(fix|ask) user=([\w\[\]-]+)(?: question=(\d+))? -->")
+SAVED_PLAN = re.compile(r"<!-- fixcrew:plan ([\w+/=]+) -->")
+AGENTS = ("detective", "planner", "coder", "tester", "critic")
+MAX_COMMENT = 60_000
+
+
+class GitHubError(Exception):
+    """GitHub refused a request."""
+
+
+class GitHub:
+    def __init__(
+        self, repo: str, token: str, *, transport: httpx.BaseTransport | None = None
+    ) -> None:
+        self.repo = repo
+        self._http = httpx.Client(
+            base_url=os.environ.get("GITHUB_API_URL", "https://api.github.com"),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "fixcrew",
+            },
+            timeout=30,
+            transport=transport or httpx.HTTPTransport(retries=2),
+        )
+
+    def call(self, method: str, path: str, **options: Any) -> Any:
+        response = self._http.request(method, f"/repos/{self.repo}{path}", **options)
+        if response.status_code >= 400:
+            try:
+                message = response.json().get("message", "")
+            except ValueError:
+                message = ""
+            raise GitHubError(
+                f"GitHub answered {response.status_code} to {method} {path} {message}"
+            )
+        return response.json() if response.content else None
+
+    def pages(self, path: str, limit: int = 1000, **parameters: Any) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for page in range(1, limit // 100 + 1):
+            found = self.call("GET", path, params={**parameters, "per_page": 100, "page": page})
+            items += found
+            if len(found) < 100:
+                break
+        return items
+
+    def permission(self, user: str) -> Literal["write", "read", "none"]:
+        """The real permission. Being able to add a label is not proof: triage users can too."""
+        level = self.call("GET", f"/collaborators/{user}/permission")["permission"]
+        return {"admin": "write", "write": "write", "read": "read"}.get(level, "none")
+
+    def comment(self, issue: int, body: str) -> int:
+        data = {"body": body[:MAX_COMMENT]}
+        return self.call("POST", f"/issues/{issue}/comments", json=data)["id"]
+
+    def edit_comment(self, comment: int, body: str) -> None:
+        data = {"body": body[:MAX_COMMENT]}
+        self.call("PATCH", f"/issues/comments/{comment}", json=data)
+
+    def remove_label(self, issue: int, label: str) -> None:
+        try:
+            self.call("DELETE", f"/issues/{issue}/labels/{label}")
+        except GitHubError:
+            pass  # Somebody was faster.
+
+    def open_pull_request(
+        self, repo: Path, issue: Issue, edits: list[FileEdit], body: str, *, draft: bool, base: str
+    ) -> str:
+        """Commit through the API, so nothing in the repo (such as a hook) can run here."""
+        parent = _git(repo, "rev-parse", "HEAD")
+        entries = []
+        for edit in edits:
+            listed = _git(repo, "ls-files", "-s", "--", edit.path)
+            entry: dict[str, Any] = {
+                "path": edit.path,
+                "mode": listed.split()[0] if listed else "100644",
+                "type": "blob",
+            }
+            entry |= {"sha": None} if edit.new_text is None else {"content": edit.new_text}
+            entries.append(entry)
+        tree = self.call(
+            "POST",
+            "/git/trees",
+            json={"base_tree": _git(repo, "rev-parse", "HEAD^{tree}"), "tree": entries},
+        )["sha"]
+        title = f"[fixcrew] fix: {' '.join(issue.title.split())[:80]}"
+        commit = self.call(
+            "POST", "/git/commits", json={"message": title, "tree": tree, "parents": [parent]}
+        )["sha"]
+        branch = f"fixcrew/issue-{issue.number}-{commit[:7]}"
+        self.call("POST", "/git/refs", json={"ref": f"refs/heads/{branch}", "sha": commit})
+        try:
+            return self.call(
+                "POST",
+                "/pulls",
+                json={
+                    "title": title, "head": branch, "base": base, "body": body[:MAX_COMMENT],
+                    "draft": draft,
+                },
+            )["html_url"]  # fmt: skip
+        except GitHubError as error:
+            raise GitHubError(
+                f"The fix is on the branch `{branch}`, but the pull request could not be opened. "
+                "Allow it under Settings > Actions > General > 'Allow GitHub Actions to create "
+                f"and approve pull requests'. ({error})"
+            ) from error
+
+
+def _git(repo: Path, *arguments: str) -> str:
+    done = subprocess.run(
+        ["git", "-C", str(repo), *arguments], capture_output=True, text=True, timeout=60
+    )
+    if done.returncode:
+        raise GitHubError(f"git {arguments[0]} failed: {done.stderr.strip()[:300]}")
+    return done.stdout.strip()
+
+
+def safe(text: str) -> str:
+    """Model text must not ping people, close other issues or imitate our hidden marks."""
+    text = text.replace("<!--", "&lt;!--")
+    # Code is left as it is: GitHub does not ping from there, and people may copy it.
+    parts = re.split(r"(```.*?```|`[^`\n]+`)", text, flags=re.S)
+    return "".join(
+        part if part.startswith("`") else re.sub(r"([@#])(?=\w)", "\\1\u200b", part)
+        for part in parts
+    )
+
+
+def with_links(text: str, repo: str, commit: str) -> str:
+    def link(match: re.Match[str]) -> str:
+        path, start, end = match.groups()
+        lines = f"#L{start}" + (f"-L{end}" if end else "")
+        name = f"{path}:{start}" + (f"-{end}" if end else "")
+        return f"[`{name}`](https://github.com/{repo}/blob/{commit}/{path}{lines})"
+
+    return re.sub(r"\[([\w@./()-]+\.\w+):(\d+)(?:-(\d+))?\](?!\()", link, text)
+
+
+def _list(items: list[str]) -> str:
+    return "\n".join(f"- {safe(item)}" for item in items)
+
+
+class Texts:
+    """Turkish for Turkish issues, otherwise English."""
+
+    def __init__(self, turkish: bool) -> None:
+        self.turkish = turkish
+
+    def __call__(self, turkish: str, english: str) -> str:
+        return turkish if self.turkish else english
+
+
+def live_comment(t: Texts, user: str, steps: list[Step], active: str) -> str:
+    """One line per agent: done, working or waiting."""
+    names = {
+        "detective": t("Dedektif", "Detective"),
+        "planner": t("Planlayıcı", "Planner"),
+        "coder": t("Kodcu", "Coder"),
+        "tester": t("Testçi", "Tester"),
+        "critic": t("Eleştirmen", "Critic"),
+    }
+    last = {step.agent: step for step in steps}
+    attempt = sum(step.agent == "coder" for step in steps) + (active == "coder")
+    lines = [
+        f"<!-- fixcrew:fix user={user} -->",
+        t("### FixCrew çalışıyor", "### FixCrew is working"),
+    ]
+    if attempt:
+        lines.append(t(f"Deneme: {attempt}", f"Attempt: {attempt}"))
+    lines += ["", f"| | {t('Ajan', 'Agent')} | {t('Durum', 'Status')} |", "|---|---|---|"]
+    for agent in AGENTS:
+        step = last.get(agent)
+        icon = "🔄" if agent == active else "✅" if step else "⏳"
+        status = (
+            t("çalışıyor", "working")
+            if agent == active
+            else f"{step.result} ({step.seconds:.0f} s)"
+            if step
+            else t("bekliyor", "waiting")
+        )
+        lines.append(f"| {icon} | {names[agent]} | {status} |")
+    return "\n".join(lines)
+
+
+def explain(t: Texts, state: CrewState, fallbacks: list[str], link: Callable[[str], str]) -> str:
+    """The explanation for people, used in the pull request and in the report."""
+    parts = []
+    investigation = state.get("investigation")
+    diagnosis = investigation.diagnosis if investigation else None
+    if diagnosis:
+        places = " ".join(
+            link(f"[{ref.path}:{ref.start_line}-{ref.end_line}]") for ref in diagnosis.evidence
+        )
+        parts += [
+            f"### {t('Neden hata?', 'Why is it a bug?')}\n{safe(diagnosis.why_it_is_a_bug)}\n\n"
+            f"{places}",
+            f"### {t('Ne zaman ortaya çıkar?', 'When does it appear?')}\n"
+            f"{_list(diagnosis.trigger_scenarios)}",
+        ]
+    elif investigation:
+        parts.append(f"### {t('Bulgular', 'Findings')}\n{safe(investigation.notes)}")
+    if state["outcome"] in ("pull_request", "draft_pull_request"):
+        why = state["patch"].explanation
+        parts.append(f"### {t('Düzeltme', 'The fix')}\n{safe(why.reasoning)}")
+        if why.pros:
+            parts.append(f"**{t('Artıları', 'Pros')}**\n{_list(why.pros)}")
+        if why.cons:
+            parts.append(f"**{t('Eksileri', 'Cons')}**\n{_list(why.cons)}")
+        tests = state["tests"].details.strip()
+        parts.append(
+            f"### {t('Testler', 'Tests')}\n"
+            + t("Testler internetsiz Docker kutusunda geçti.", "Passed in Docker without network.")
+            + (f"\n\n{safe(tests[-1500:])}" if tests else "")
+        )
+    elif state.get("plan"):
+        plan = state["plan"]
+        files = _list([f"`{path}`" for path in plan.files])
+        parts.append(f"### Plan\n{safe(plan.approach)}\n\n{files}")
+        if plan.risks:
+            parts.append(f"**{t('Riskler', 'Risks')}**\n{_list(plan.risks)}")
+    failures = state.get("failures", [])
+    if failures:
+        title = t("Tutmayan denemeler", "Failed attempts")
+        parts.append(f"### {title}\n{_list([failure.summary() for failure in failures])}")
+        if state["outcome"] == "report":
+            details = failures[-1].details[-3000:].replace("```", "'''").replace("<!--", "")
+            parts.append(f"```\n{details}\n```")
+    if fallbacks:
+        title = t("Yedek model kullanıldı", "Fallback models were used")
+        parts.append(f"**{title}**\n{_list(fallbacks)}")
+    seconds = sum(step.seconds for step in state["steps"])
+    parts.append(
+        f"<sub>{t('Deneme', 'Attempts')}: {state.get('attempts', 0)} · "
+        f"Token: {state.get('tokens', 0)} · {t('Süre', 'Time')}: {seconds:.0f} s</sub>"
+    )
+    return "\n\n".join(parts)
+
+
+def save_plan(state: CrewState) -> str:
+    data = {
+        "investigation": state["investigation"].model_dump(),
+        "proven": state["proven"],
+        "plan": state["plan"].model_dump(),
+    }
+    packed = base64.b64encode(zlib.compress(json.dumps(data).encode())).decode()
+    return f"<!-- fixcrew:plan {packed} -->"
+
+
+def load_plan(comments: list[dict[str, Any]]) -> ApprovedPlan | None:
+    """The newest plan written by the bot. A plan in anybody else's comment does not count."""
+    for comment in reversed(comments):
+        found = SAVED_PLAN.search(comment["body"] or "")
+        if found and comment["user"]["login"] == BOT:
+            unpack = zlib.decompressobj()
+            data = json.loads(unpack.decompress(base64.b64decode(found[1]), 2_000_000))
+            return ApprovedPlan(
+                Investigation.model_validate(data["investigation"]),
+                data["proven"],
+                Plan.model_validate(data["plan"]),
+            )
+    return None
+
+
+class ActionRun:
+    """Handle one GitHub event."""
+
+    def __init__(
+        self,
+        event_name: str,
+        event: dict[str, Any],
+        repo: Path,
+        github: GitHub,
+        *,
+        client: ModelClient | None = None,
+        make_agents: Callable[..., Any] = ModelAgents,
+        make_sandbox: Callable[[Path], Any] = DockerSandbox,
+        index_file: Path | None = None,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self.name = event_name
+        self.event = event
+        self.repo = repo
+        self.github = github
+        self._client = client
+        self.make_agents = make_agents
+        self.make_sandbox = make_sandbox
+        self.index_file = index_file
+        self.now = now
+        self.issue_number: int = event["issue"]["number"] if "issue" in event else 0
+
+    def handle(self) -> str:
+        """Return one line for the log."""
+        user = self.event.get("sender", {}).get("login", "")
+        if self.event.get("sender", {}).get("type") == "Bot":
+            return "Ignored: started by a bot"
+        action = self.event.get("action")
+        if self.name == "issues" and action == "labeled":
+            label = self.event["label"]["name"]
+            if label in (FIX_LABEL, APPROVED_LABEL):
+                return self._guard(user, lambda s: self._fix(user, label, s), label)
+        if self.name == "issue_comment" and action == "created":
+            body = self.event["comment"]["body"] or ""
+            question = re.match(r"\s*/ask\b\s*(.*)", body, re.S)
+            if question and question[1].strip():
+                return self._guard(user, lambda s: self._ask(user, question[1].strip(), s), None)
+        return "Nothing to do"
+
+    def _guard(self, user: str, action: Callable[[Settings], str], label: str | None) -> str:
+        """Check permission, privacy and keys before any model is called."""
+        t = Texts(is_turkish(f"{self.event['issue']['title']} {self.event['issue']['body'] or ''}"))
+        try:
+            permission = self.github.permission(user)
+        except (GitHubError, httpx.HTTPError):
+            return "Stopped: the user's permission could not be checked"
+        try:
+            settings = load_settings(self.repo)
+        except ConfigError as error:
+            if permission == "write":
+                self.github.comment(self.issue_number, f"**FixCrew**: {safe(str(error))}")
+            return f"Stopped: {error}"
+        needed = "write" if label else settings.ask_permission
+        if permission != "write" and permission != needed:
+            return f"Stopped: {user} needs {needed} permission"
+        try:
+            if self.event["repository"]["private"] and not settings.allow_private:
+                self.github.comment(
+                    self.issue_number,
+                    t(
+                        "**FixCrew bu private repoda kapalı.** Açarsan ilgili kod parçaları NVIDIA "
+                        "ve Google'a gönderilir; ücretsiz planlarda içerik kaydedilip ürün "
+                        "geliştirmede kullanılabilir. Kabul ediyorsan varsayılan daldaki "
+                        "`.fixcrew.yml` dosyasına `allow_private: true` yaz.",
+                        "**FixCrew is off in this private repo.** If you turn it on, relevant code "
+                        "is sent to NVIDIA and Google, and on free plans it may be stored and used "
+                        "to improve their products. If you accept this, add `allow_private: true` "
+                        "to `.fixcrew.yml` on the default branch.",
+                    ),
+                )
+                return "Stopped: private repo"
+            if self._client is None:
+                keys = load_keys()
+                if "nvidia" not in keys:
+                    self.github.comment(
+                        self.issue_number,
+                        t(
+                            "**FixCrew**: `NVIDIA_API_KEY` secret'ı tanımlı değil. Anahtarı "
+                            "build.nvidia.com'dan alıp repo secret'ı olarak ekle.",
+                            "**FixCrew**: the secret `NVIDIA_API_KEY` is missing. Get a key at "
+                            "build.nvidia.com and add it as a repo secret.",
+                        ),
+                    )
+                    return "Stopped: no NVIDIA key"
+                self._client = ModelClient(
+                    keys, chains=settings.models, health_file=cache_folder() / "models.json"
+                )
+            return action(settings)
+        finally:
+            if label:
+                self.github.remove_label(self.issue_number, label)
+
+    def _rank_today(self, comment: int, kind: str, user: str | None = None) -> int:
+        """The how-manieth run of today this is. Works too when two start at the same time."""
+        midnight = self.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        start = midnight.strftime("%Y-%m-%dT%H:%M:%SZ")
+        rank = 0
+        for item in self.github.pages("/issues/comments", since=start):
+            mark = MARK.search(item["body"] or "")
+            if (
+                mark
+                and mark[1] == kind
+                and item["user"]["login"] == BOT
+                and item["created_at"] >= start
+                and item["id"] <= comment
+                and user in (None, mark[2])
+            ):
+                rank += 1
+        return rank
+
+    def _open_index(self) -> RepoIndex:
+        assert self._client is not None
+        file = self.index_file or cache_folder() / "action.sqlite"
+        index = RepoIndex(RepoReader(self.repo), database=file)
+        index.update()
+        index.embed(self._client)
+        return index
+
+    def _fix(self, user: str, label: str, settings: Settings) -> str:
+        data = self.event["issue"]
+        issue = Issue(number=data["number"], title=data["title"], body=data["body"] or "")
+        t = Texts(is_turkish(f"{issue.title} {issue.body}"))
+        if "pull_request" in data:
+            return "Nothing to do: this is a pull request"
+        approved = None
+        if label == APPROVED_LABEL:
+            approved = load_plan(self.github.pages(f"/issues/{issue.number}/comments"))
+            if approved is None:
+                text = t("Onaylanacak bir plan bulamadım.", "There is no plan to approve.")
+                self.github.comment(issue.number, f"**FixCrew**: {text}")
+                return "Stopped: no plan"
+        steps: list[Step] = []
+        status = self.github.comment(issue.number, live_comment(t, user, steps, ""))
+        if self._rank_today(status, "fix") > settings.max_fixes_per_day:
+            text = t("Bugünkü düzeltme sınırı doldu.", "The limit of fixes for today is reached.")
+            self.github.edit_comment(status, f"**FixCrew**: {text}")
+            return "Stopped: daily limit"
+
+        def show(active: str) -> None:
+            try:
+                self.github.edit_comment(status, live_comment(t, user, steps, active))
+            except (GitHubError, httpx.HTTPError):
+                pass  # The display must not stop the work.
+
+        def on_step(step: Step) -> None:
+            steps.append(step)
+            show("")
+
+        mark = f"<!-- fixcrew:fix user={user} -->\n"
+        try:
+            index = self._open_index()
+            agents = self.make_agents(index, self._client, settings)
+            with self.make_sandbox(self.repo) as sandbox:
+                state = run_crew(
+                    issue, self.repo, agents, sandbox, settings,
+                    approved=approved, on_start=show, on_step=on_step,
+                )  # fmt: skip
+            body = self._finish_fix(t, issue, state, agents.fallbacks())
+        except (ServiceError, GitHubError, httpx.HTTPError) as error:
+            body = f"### {t('FixCrew durdu', 'FixCrew stopped')}\n{safe(str(error))}"
+            self.github.edit_comment(status, mark + body)
+            return f"Stopped: {type(error).__name__}"
+        except Exception as error:
+            text = t("FixCrew beklenmedik bir hatayla durdu", "FixCrew stopped unexpectedly")
+            self.github.edit_comment(status, f"{mark}### {text}\n{type(error).__name__}")
+            raise
+        self.github.edit_comment(status, mark + body)
+        return f"{state['outcome']}: {state['reason']}"
+
+    def _finish_fix(self, t: Texts, issue: Issue, state: CrewState, fallbacks: list[str]) -> str:
+        commit = _git(self.repo, "rev-parse", "HEAD")
+        text = explain(t, state, fallbacks, lambda s: with_links(s, self.github.repo, commit))
+        outcome = state["outcome"]
+        if outcome == "awaiting_plan_approval":
+            how = t(
+                f"Uygunsa yazma yetkili biri `{APPROVED_LABEL}` etiketini koysun.",
+                f"If you agree, someone with write access adds the label `{APPROVED_LABEL}`.",
+            )
+            title = t("Plan onay bekliyor", "The plan needs approval")
+            return f"{save_plan(state)}\n### {title}\n{how}\n\n{text}"
+        if outcome == "report":
+            title = t("Düzeltme yapılmadı", "No fix was made")
+            return f"### {title}\n{safe(state['reason'])}\n\n{text}"
+        draft = outcome == "draft_pull_request"
+        warning = t(
+            "> [!WARNING]\n> Bu hata bir testle kanıtlanamadı. Özellikle dikkatli incele.\n\n",
+            "> [!WARNING]\n> This bug was not proven with a test. Review it with extra care.\n\n",
+        )
+        note = t(
+            "FixCrew bu PR'ı birleştirmez; karar senin.",
+            "FixCrew never merges this. The decision is yours.",
+        )
+        proof = state["investigation"].proof_test
+        url = self.github.open_pull_request(
+            self.repo,
+            issue,
+            [*state["patch"].edits, *([proof] if proof else [])],
+            f"Fixes #{issue.number}\n\n{warning if draft else ''}{text}\n\n{note}",
+            draft=draft,
+            base=self.event["repository"]["default_branch"],
+        )
+        title = t("Düzeltme hazır", "The fix is ready")
+        return f"### {title}\n{url}\n\n{text}"
+
+    def _ask(self, user: str, question: str, settings: Settings) -> str:
+        t = Texts(is_turkish(question))
+        asked = self.event["comment"]["id"]
+        mark = f"<!-- fixcrew:ask user={user} question={asked} -->\n"
+        working = t("🔄 Rehber koda bakıyor…", "🔄 The Guide is reading the code…")
+        answer_id = self.github.comment(self.issue_number, mark + working)
+        limits = (
+            (None, settings.max_questions_per_day),
+            (user, settings.max_questions_per_user_per_day),
+        )
+        for who, limit in limits:
+            if self._rank_today(answer_id, "ask", who) > limit:
+                text = t(
+                    "Bugünkü soru sınırı doldu.", "The limit of questions for today is reached."
+                )
+                self.github.edit_comment(answer_id, text)
+                return "Stopped: daily limit"
+        try:
+            index = self._open_index()
+            chat = RepoChat(index, self._client, [self._issue_search()])
+            answer = chat.ask(question, self._earlier_turns(asked))
+        except (ServiceError, GitHubError, httpx.HTTPError) as error:
+            failed = t("Şu an cevap veremiyorum", "I cannot answer right now")
+            self.github.edit_comment(answer_id, f"{mark}**{failed}**: {safe(str(error))}")
+            return f"Stopped: {type(error).__name__}"
+        except Exception:
+            failed = t("Beklenmedik bir hata oldu.", "Something unexpected went wrong.")
+            self.github.edit_comment(answer_id, mark + failed)
+            raise
+        commit = _git(self.repo, "rev-parse", "HEAD")
+
+        def link(text: str) -> str:
+            return with_links(text, self.github.repo, commit)
+
+        parts = [link(safe(answer.text))]
+        if answer.followed_code:
+            parts.append(
+                t("*Kod okunarak çıkarıldı, çalıştırılmadı.*", "*Worked out by reading, not run.*")
+            )
+        if answer.missing:
+            parts.append(f"**{t('Eksik kalan', 'Still open')}**: {safe(answer.missing)}")
+        if answer.verdict == "no" and answer.searched:
+            title = t("Nerelere bakıldı?", "Where was it searched?")
+            searched = [f"`{item.replace('`', '')}`" for item in answer.searched]
+            parts.append(f"**{title}**\n{_list(searched)}")
+        places = [f"[{s.path}:{s.start_line}-{s.end_line}]" for s in answer.sources]
+        if places:
+            title = f"{t('Kanıtlar', 'Evidence')} ({len(places)})"
+            listed = "\n".join(f"- {link(place)}" for place in places)
+            parts.append(f"<details><summary>{title}</summary>\n\n{listed}\n</details>")
+        self.github.edit_comment(answer_id, mark + "\n\n".join(parts))
+        return f"Answered ({answer.way})"
+
+    def _earlier_turns(self, asked: int) -> list[tuple[str, str]]:
+        """Questions and answers of this issue only."""
+        comments = self.github.pages(f"/issues/{self.issue_number}/comments")
+        texts = {comment["id"]: comment["body"] or "" for comment in comments}
+        turns = []
+        for comment in comments:
+            mark = MARK.search(comment["body"] or "")
+            if not mark or mark[1] != "ask" or comment["user"]["login"] != BOT:
+                continue
+            question = int(mark[3] or 0)
+            if question in texts and question != asked:
+                text = re.sub(r"^\s*/ask\s*", "", texts[question])
+                turns.append((text, MARK.sub("", comment["body"]).split("<details>")[0].strip()))
+        return turns
+
+    def _issue_search(self) -> Tool:
+        """Issues and pull requests are a source too. They are loaded only when needed."""
+        loaded: list[dict[str, Any]] = []
+
+        def search(words: str) -> str:
+            if not loaded:
+                try:
+                    loaded.extend(self.github.pages("/issues", limit=300, state="all"))
+                except (GitHubError, httpx.HTTPError):
+                    return "Issues cannot be read right now"
+            terms = [word.strip().lower() for word in words.split("|") if word.strip()]
+            rows = []
+            for item in loaded:
+                text = f"{item['title']}\n{item['body'] or ''}"
+                if any(term in text.lower() for term in terms):
+                    kind = "PR" if "pull_request" in item else "Issue"
+                    rows.append(f"{kind} #{item['number']} ({item['state']}): {text[:600]}")
+            return "\n\n".join(rows[:12]) or "No results"
+
+        return Tool(
+            "search_issues",
+            "Find issues and pull requests that contain a word. Separate alternatives with |. "
+            "Say 'issue 12' in the answer; this is not evidence about the code",
+            {"words": {"type": "string"}},
+            search,
+        )
+
+
+def run_action() -> int:
+    """Entry point of the GitHub Action."""
+    try:
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text("utf-8"))
+        github = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
+        repo = Path(os.environ.get("GITHUB_WORKSPACE", "."))
+        name = os.environ["GITHUB_EVENT_NAME"]
+    except KeyError as error:
+        print(f"Error: {error} is not set. This command is for GitHub Actions.")
+        return 1
+    started = time.monotonic()
+    result = ActionRun(name, event, repo, github).handle()
+    print(f"{result} ({time.monotonic() - started:.0f} s)")
+    return 0

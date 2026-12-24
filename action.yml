@@ -1,0 +1,43 @@
+name: FixCrew
+description: A crew of agents that proves, fixes and tests bugs, and answers questions about your code
+author: esmaesss
+branding:
+  icon: tool
+  color: green
+inputs:
+  nvidia-api-key:
+    description: Free key from build.nvidia.com
+    required: true
+  gemini-api-key:
+    description: Free key from aistudio.google.com. Recommended
+    required: false
+  github-token:
+    description: Used for comments, branches and pull requests
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      id: python
+      with:
+        python-version: "3.12"
+        update-environment: false
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/fixcrew
+        key: fixcrew-${{ github.sha }}-${{ github.run_id }}
+        restore-keys: |
+          fixcrew-${{ github.sha }}-
+          fixcrew-
+    - shell: bash
+      env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
+      run: |
+        "$PYTHON" -m venv "$RUNNER_TEMP/fixcrew"
+        "$RUNNER_TEMP/fixcrew/bin/pip" install --quiet "$GITHUB_ACTION_PATH"
+    - shell: bash
+      env:
+        NVIDIA_API_KEY: ${{ inputs.nvidia-api-key }}
+        GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: '"$RUNNER_TEMP/fixcrew/bin/fixcrew" action'

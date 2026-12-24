@@ -1,5 +1,6 @@
 """The four AI agents of the fix workflow, implementing the `Agents` port."""
 
+import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -116,6 +117,7 @@ def lint_hints(index: RepoIndex, paths: list[str]) -> str:
                 capture_output=True,
                 text=True,
                 timeout=60,
+                env={"PATH": os.environ.get("PATH", "")},  # No API keys.
             )
         except (OSError, subprocess.TimeoutExpired):
             continue

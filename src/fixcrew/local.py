@@ -122,7 +122,9 @@ class Workspace:
         for kind in ("runs", "chats"):
             (self.folder / kind).mkdir(parents=True, exist_ok=True)
         self.client = client or ModelClient(
-            {**load_keys(self.repo), **load_keys()}, health_file=cache_folder() / "models.json"
+            {**load_keys(self.repo), **load_keys()},
+            chains=load_settings(self.repo).models,
+            health_file=cache_folder() / "models.json",
         )
         self.index = RepoIndex(RepoReader(self.repo), database=self.folder / "index.sqlite")
         self.chat = RepoChat(self.index, self.client)

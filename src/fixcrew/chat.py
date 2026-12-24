@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from fixcrew.index import RepoIndex
 from fixcrew.llm import ModelClient
-from fixcrew.loop import Rejected, Toolbox, run_loop
+from fixcrew.loop import Rejected, Tool, Toolbox, run_loop
 from fixcrew.models import CodeRef, Text
 from fixcrew.parsing import Symbol
 from fixcrew.ports import ServiceError
@@ -131,7 +131,8 @@ How to work:
 
 How to answer:
 - In the language of the question, clearly, for someone who has not read the code. Use short
-  sections or lists when they help. Write formulas as plain text, not LaTeX. Explain a technical term when you first use it.
+  sections or lists when they help. Write formulas as plain text, not LaTeX. Explain a technical
+  term when you first use it.
 - Cite lines after each claim as [path:line] or [path:start-end], only lines you have read.
 - Set followed_code when you worked out behaviour by reading. Never claim that you ran it.
 - Put open points in missing. Never guess silently.
@@ -185,9 +186,12 @@ def trim_history(turns: Iterable[tuple[str, str]], budget: int = HISTORY_TOKENS)
 
 
 class RepoChat:
-    def __init__(self, index: RepoIndex, client: ModelClient) -> None:
+    def __init__(
+        self, index: RepoIndex, client: ModelClient, extra_tools: Iterable[Tool] = ()
+    ) -> None:
         self.index = index
         self.client = client
+        self.extra_tools = list(extra_tools)
 
     def ask(
         self,
@@ -360,7 +364,7 @@ class RepoChat:
             EXPERT_PROMPT,
             request,
             ExpertAnswer,
-            box.tools(),
+            [*box.tools(), *self.extra_tools],
             history=trim_history(turns),
             check=check,
             on_use=on_use,
