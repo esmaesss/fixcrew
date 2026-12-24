@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-25 · Durum: K-01 ile K-59 arası Esma tarafından onaylandı; K-60 ile K-68 arası kodlarken alındı, Esma'nın onayını bekliyor
+Tarih: 2026-12-25 · Durum: K-01 ile K-59 arası Esma tarafından onaylandı; K-60 ile K-69 arası kodlarken alındı, Esma'nın onayını bekliyor
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -105,3 +105,4 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-66 | PR inceleme tetiği | Yazma yetkili biri PR'a `ai-review` etiketi koyar. PR kodu yalnızca okunur, çalıştırılmaz; PR onaylanmaz. | K-04 ve K-38 ile uyumlu, fork'lardan gelen PR'larda da güvenli. |
 | K-67 | Model ayarı | `.fixcrew.yml` içindeki `models` ile her görevin modelleri değiştirilebilir. | K-13 ve FR-35. |
 | K-68 | Issue'larda arama | Issue ve PR'lar yalnızca GitHub'daki `/ask` içinde, gerektiğinde kelimeyle aranır; indekse yazılmaz. | Yerelde GitHub anahtarı istenmez, indeks küçük kalır. |
+| K-69 | Test aracı | `test_runner` ayarı `auto`, `pytest`, `jest` veya `vitest` olur. `auto`, Python projesinde pytest'i, yoksa `package.json` içindeki aracı seçer. | K-18. İki dilli repolarda kullanıcı seçebilsin diye. |

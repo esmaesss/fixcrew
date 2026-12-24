@@ -105,6 +105,20 @@ def test_coder_must_correct_a_bad_change(crew, bad, problem):
     assert problem in model.requests[-1][1][-1]["content"]
 
 
+def test_locked_tests_are_refused_without_using_up_an_attempt(crew):
+    proof = FileEdit(path="tests/test_issue_3.py", new_text="def test_x(): ...\n")
+    found = FOUND.model_copy(update={"proof_test": proof})
+    good = patch("> 10_000", ">= 10_000")
+    for bad in (patch("", "x = 1", proof.path), patch("Cart", "Kart", "tests/test_shop.py")):
+        agents, model = crew(bad, good)
+        assert agents.write_patch(ISSUE, found, PLAN, CoderMemory()).value.edits
+        assert "locked test" in model.requests[-1][1][-1]["content"]
+    plans = [{"files": [*extra, "shop/cart.py"], "approach": "a"} for extra in ([proof.path], [])]
+    agents, model = crew(*[("submit", plan) for plan in plans])
+    assert agents.plan(ISSUE, found, CoderMemory()).value.files == ["shop/cart.py"]
+    assert "locked" in model.requests[-1][1][-1]["content"]
+
+
 def test_windows_line_endings_are_kept(crew):
     agents, _ = crew(patch("a = 1\nb = 2", "a = 1\nb = 3", "win.py"))
     (agents.index.reader.root / "win.py").write_bytes(b"a = 1\r\nb = 2\r\n")

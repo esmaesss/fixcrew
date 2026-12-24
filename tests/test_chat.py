@@ -112,6 +112,15 @@ def test_evidence_must_be_something_the_expert_has_read(index):
     assert answer.verdict == "yes" and "BEGIN IMMEDIATE" in answer.sources[0].code
 
 
+def test_words_in_a_foreign_script_are_corrected_once(index):
+    read = ("read_file", {"path": "shop/db.py"})
+    mixed = expert("Açıklamaによると var", [("shop/db.py", 25, 34)], "yes")
+    clean = expert("Açıklamaya göre var", [("shop/db.py", 25, 34)], "yes")
+    assert "göre" in RepoChat(index, FakeModel(read, mixed, clean)).ask("ACID kullanıyor mu?").text
+    again = RepoChat(index, FakeModel(read, mixed, mixed)).ask("ACID kullanıyor mu?")
+    assert "によると" in again.text
+
+
 def test_no_needs_real_searches(index):
     no = expert("Yok", [("shop/auth.py", 7, 7)], "no")
     look = ("search_text", {"words": "superadmin|root"})

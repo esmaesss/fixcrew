@@ -22,6 +22,8 @@ flowchart LR
     Critic -->|rejected| Coder
 ```
 
+![The Detective at work while the others wait](docs/images/working.png)
+
 The routes are fixed in [LangGraph](https://github.com/langchain-ai/langgraph) and decided by code,
 not by a model. FixCrew never merges or approves anything.
 
@@ -46,12 +48,14 @@ Then open http://localhost:8765. **Watch the demo** works without keys and witho
 | `fixcrew web` | Dashboard: chat, crew, history, apply and undo |
 | `fixcrew ask "What does getSum() take?"` | Ask a question in the terminal |
 | `fixcrew fix "Shipping is charged at exactly 100.00"` | Run the crew and print the fix, without changing files |
-| `fixcrew test` | Run the repo's pytest suite in the sandbox |
+| `fixcrew test` | Run the repo's tests in the sandbox |
 | `fixcrew config` | Check `.fixcrew.yml` |
 
 **Your code leaves your computer.** Relevant parts go to NVIDIA and Google. On free plans they may be
 used to improve their products, so do not use FixCrew on confidential code. It asks once per repo.
 Secret files such as `.env` are never read.
+
+Fixing works for Python (pytest) and for JavaScript and TypeScript (Jest or Vitest).
 
 ## How the Guide answers
 
@@ -94,12 +98,41 @@ per person. Set `ask_permission: write` to change that. Private repos are off un
   secret files are locked. A prompt cannot change this.
 - **Dashboard:** listens on this computer only and refuses requests from other websites. A change
   needs two confirmations, becomes one commit, and undo is a revert commit.
-- **Known limit:** a patch runs in the same process as pytest, so malicious code could forge test
+- **Known limit:** a patch runs in the same process as the tests, so malicious code could forge test
   results. That is why a human reviews every fix.
 
 ## Results
 
-<!-- results -->
+All numbers come from one run on 2026-12-24 with free models. All fixes were made by
+Nemotron 3.5 Super, because the stronger models did not answer or their daily quota was used up.
+
+**Fixing:** 20 small Python repos with one planted bug each ([evals/bugs.py](evals/bugs.py)). A fix
+counts as solved only if it passes a hidden test that the agents never see.
+
+| | Solved | Wrongly called solved | Tokens per bug | Time per bug |
+|---|---:|---:|---:|---:|
+| The crew | 20 of 20 | 0 | 18,000 | 80 s |
+| One agent, one attempt | 19 of 20 | 1 | 8,300 | 29 s |
+
+Read this with care:
+
+- The first full run of the crew solved **16 of 20**, with one wrong fix. Three failures came from the
+  form in which the Coder had to answer. That form was then changed and the same 20 bugs were run
+  again, so 20 of 20 is not a result on unseen bugs.
+- A difference of one bug is too small to show that the crew is better than one agent. These bugs are
+  too easy for that. The crew costs about twice as many tokens and takes almost three times as long.
+- The bugs were written for this project. A run on SWE-bench has not been done yet.
+
+**Answering:** 14 of 14 questions about [examples/shop](examples/shop) passed
+([evals/chat.py](evals/chat.py)). The check looks for required facts, the expected way and evidence
+from the right file. The prompts were improved with this same shop, so expect less on your own repo.
+Counted and searched answers took under 5 seconds, expert answers 25 to 81 seconds.
+
+```bash
+python evals/run.py --mode crew --jobs 5
+python evals/run.py --mode single --jobs 5
+python evals/chat.py --jobs 3
+```
 
 ## Development
 

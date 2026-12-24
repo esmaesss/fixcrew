@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-68, FR-65, FR-66) |
+| 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
 | 0.6 | Derin sohbet ve uzman ajan (K-52, K-53) |
 | 0.5 | Model seçimi, sohbetin kapsamı, katmanlar (K-13 değişti, K-45 ile K-51) |
@@ -104,7 +104,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 
 ### 3.4 Değişiklik kuralları
 - **FR-19** `.github/`, gizli dosyalar (ör. `.env`, özel anahtarlar), FixCrew ayar dosyası ve kullanıcının `protected_paths` listesi değiştirilemez. (K-15)
-- **FR-20** Mevcut test dosyaları ve test ayarları değiştirilemez veya silinemez. (K-17)
+- **FR-20** Mevcut test dosyaları ve test ayarları değiştirilemez veya silinemez. Yerel panelde kullanıcı, yalnızca o çalışma için mevcut testlerin değiştirilmesine izin verebilir; kanıt testi ve test ayarları yine kilitlidir. (K-17)
 - **FR-21** FR-18, FR-19 ve FR-20 modele verilen talimatla değil, yama uygulanmadan önce kodla denetlenir. (K-15, K-17, K-21)
 
 ### 3.5 Sonuç
@@ -204,6 +204,7 @@ unproven_fix: report       # report veya draft_pr
 max_files: 5
 max_changed_lines: 200
 protected_paths: []
+test_runner: auto          # auto, pytest, jest veya vitest
 models: {}                 # ör. {expert: [gemini/gemini-4-hydrogen]}
 ```
 

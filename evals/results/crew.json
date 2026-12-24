@@ -4,7 +4,7 @@
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 17935,
+  "tokens": 14178,
   "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
@@ -29,14 +29,20 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 74
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def find(values, wanted):\n    low, high = 0, len(values) - 1\n    while low <= high:\n        middle = (low + high) // 2\n        if values[middle] == wanted:\n            return middle\n        if values[middle] < wanted:\n            low = middle + 1\n        else:\n            high = middle - 1\n    return -1\n"
+   }
+  ],
+  "seconds": 76
  },
  {
   "bug": "cache-key",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 15891,
+  "tokens": 13186,
   "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
@@ -61,14 +67,20 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 61
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "RATES = {'EUR': 2, 'GBP': 3}\n_cache = {}\n\n\ndef convert(amount, currency):\n    if (amount, currency) not in _cache:\n        _cache[(amount, currency)] = amount * RATES[currency]\n    return _cache[(amount, currency)]\n"
+   }
+  ],
+  "seconds": 74
  },
  {
   "bug": "csv-quotes",
   "mode": "crew",
   "claimed": true,
-  "solved": false,
-  "tokens": 18130,
+  "solved": true,
+  "tokens": 16999,
   "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
@@ -93,14 +105,20 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 95
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "import csv\nimport io\n\n\ndef read_rows(text):\n    rows = []\n    reader = csv.reader(io.StringIO(text))\n    for row in reader:\n        rows.append(row)\n    return rows\n"
+   }
+  ],
+  "seconds": 117
  },
  {
   "bug": "float-money",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 32996,
+  "tokens": 31166,
   "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
@@ -125,21 +143,29 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 93
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "from decimal import Decimal, ROUND_HALF_UP\n\n\ndef total(prices):\n    total = sum((Decimal(p) for p in prices), Decimal('0'))\n    return str(total.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))\n"
+   }
+  ],
+  "seconds": 99
  },
  {
   "bug": "generator-twice",
   "mode": "crew",
-  "claimed": false,
-  "solved": false,
-  "tokens": 7148,
-  "attempts": 0,
-  "reason": "Coder stopped: The model gave no usable answer: explanation: Input should be a valid dictionary or instance of FixExplanation",
+  "claimed": true,
+  "solved": true,
+  "tokens": 15815,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
   "proven": true,
   "steps": [
    "detective: bug proven",
    "planner: plan ready",
-   "coder: service unavailable"
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
   ],
   "models": {
    "detective": [
@@ -147,16 +173,28 @@
    ],
    "planner": [
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 118
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def average(numbers):\n    numbers = list(numbers)\n    total = sum(numbers)\n    count = len(numbers)\n    return total / count\n"
+   }
+  ],
+  "seconds": 98
  },
  {
   "bug": "late-binding",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 31479,
+  "tokens": 12638,
   "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
@@ -181,14 +219,20 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 76
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def make_handlers(names):\n    handlers = []\n    for name in names:\n        handlers.append(lambda name=name: f'clicked {name}')\n    return handlers\n"
+   }
+  ],
+  "seconds": 61
  },
  {
   "bug": "leap-year",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 33153,
+  "tokens": 15826,
   "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
@@ -213,21 +257,30 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 83
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]\n\n\ndef is_leap(year):\n    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)\n\n\ndef days_in_month(year, month):\n    if month == 2 and is_leap(year):\n        return 29\n    return DAYS[month - 1]\n"
+   }
+  ],
+  "seconds": 54
  },
  {
   "bug": "off-by-one-day",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 16550,
-  "attempts": 1,
+  "tokens": 30217,
+  "attempts": 3,
   "reason": "Tests passed and critic approved",
   "proven": true,
   "steps": [
    "detective: bug proven",
    "planner: plan ready",
-   "coder: attempt 1: patch ready",
+   "coder: attempt 1: blocked by the rules",
+   "coder: attempt 2: blocked by the rules",
+   "planner: new plan ready",
+   "coder: attempt 3: patch ready",
    "tester: tests passed",
    "critic: approved"
   ],
@@ -245,24 +298,27 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 74
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def conflicts(first, second):\n    return first[0] < second[1] and second[0] < first[1]\n"
+   }
+  ],
+  "seconds": 91
  },
  {
   "bug": "pagination",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 43124,
-  "attempts": 3,
+  "tokens": 14666,
+  "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
   "steps": [
    "detective: bug proven",
    "planner: plan ready",
-   "coder: attempt 1: blocked by the rules",
-   "coder: attempt 2: blocked by the rules",
-   "planner: new plan ready",
-   "coder: attempt 3: patch ready",
+   "coder: attempt 1: patch ready",
    "tester: tests passed",
    "critic: approved"
   ],
@@ -280,14 +336,20 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 167
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def page_count(items, per_page):\n    return (items + per_page - 1) // per_page\n\n\ndef page(values, number, per_page=10):\n    start = (number - 1) * per_page\n    return values[start:start + per_page]\n"
+   }
+  ],
+  "seconds": 58
  },
  {
   "bug": "path-escape",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 18515,
+  "tokens": 19499,
   "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
@@ -312,24 +374,27 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 65
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "from pathlib import Path\n\n\ndef read_upload(folder, name):\n    folder_path = Path(folder).resolve()\n    path = (folder_path / name).resolve()\n    try:\n        path.relative_to(folder_path)\n    except ValueError:\n        raise PermissionError(f\"{name} escapes {folder}\")\n    return path.read_text()\n"
+   }
+  ],
+  "seconds": 68
  },
  {
   "bug": "recursion-cycle",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 42272,
-  "attempts": 3,
+  "tokens": 16473,
+  "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
   "steps": [
    "detective: bug proven",
    "planner: plan ready",
-   "coder: attempt 1: blocked by the rules",
-   "coder: attempt 2: blocked by the rules",
-   "planner: new plan ready",
-   "coder: attempt 3: patch ready",
+   "coder: attempt 1: patch ready",
    "tester: tests passed",
    "critic: approved"
   ],
@@ -347,14 +412,20 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 126
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def size(folders, name, visited=None):\n    if visited is None:\n        visited = set()\n    if name in visited:\n        return 0\n    visited.add(name)\n    folder = folders[name]\n    return folder['size'] + sum(size(folders, child, visited) for child in folder['children'])\n"
+   }
+  ],
+  "seconds": 74
  },
  {
   "bug": "remove-while-looping",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 16045,
+  "tokens": 16090,
   "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
@@ -379,14 +450,20 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 78
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def cleanup(sessions, now):\n    for session in sessions[:]:\n        if session['expires'] <= now:\n            sessions.remove(session)\n    return sessions\n"
+   }
+  ],
+  "seconds": 74
  },
  {
   "bug": "rollback",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 38739,
+  "tokens": 16328,
   "attempts": 1,
   "reason": "Tests passed and critic approved",
   "proven": true,
@@ -411,24 +488,29 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 123
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def transfer(accounts, source, target, amount):\n    if accounts[source] < amount:\n        raise ValueError('not enough money')\n    accounts[target] += amount\n    accounts[source] -= amount\n"
+   }
+  ],
+  "seconds": 94
  },
  {
   "bug": "shallow-copy",
   "mode": "crew",
-  "claimed": false,
-  "solved": false,
-  "tokens": 33120,
-  "attempts": 2,
-  "reason": "Coder stopped: The model gave no usable answer: explanation: Input should be a valid dictionary or instance of FixExplanation",
+  "claimed": true,
+  "solved": true,
+  "tokens": 15608,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
   "proven": true,
   "steps": [
    "detective: bug proven",
    "planner: plan ready",
-   "coder: attempt 1: blocked by the rules",
-   "coder: attempt 2: blocked by the rules",
-   "planner: new plan ready",
-   "coder: service unavailable"
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
   ],
   "models": {
    "detective": [
@@ -439,178 +521,33 @@
    ],
    "coder": [
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 193
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "import copy\n\ndef with_debug(config):\n    result = copy.deepcopy(config)\n    result['log']['debug'] = True\n    return result\n"
+   }
+  ],
+  "seconds": 62
  },
  {
   "bug": "shared-default",
   "mode": "crew",
   "claimed": true,
   "solved": true,
-  "tokens": 32730,
-  "attempts": 1,
-  "reason": "Tests passed and critic approved",
-  "proven": true,
-  "steps": [
-   "detective: bug proven",
-   "planner: plan ready",
-   "coder: attempt 1: patch ready",
-   "tester: tests passed",
-   "critic: approved"
-  ],
-  "models": {
-   "detective": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "planner": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "coder": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "critic": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ]
-  },
-  "seconds": 105
- },
- {
-  "bug": "sort-numbers",
-  "mode": "crew",
-  "claimed": true,
-  "solved": true,
-  "tokens": 19885,
-  "attempts": 1,
-  "reason": "Tests passed and critic approved",
-  "proven": true,
-  "steps": [
-   "detective: bug proven",
-   "planner: plan ready",
-   "coder: attempt 1: patch ready",
-   "tester: tests passed",
-   "critic: approved"
-  ],
-  "models": {
-   "detective": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "planner": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "coder": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "critic": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ]
-  },
-  "seconds": 76
- },
- {
-  "bug": "sql-injection",
-  "mode": "crew",
-  "claimed": false,
-  "solved": false,
-  "tokens": 7807,
-  "attempts": 0,
-  "reason": "Coder stopped: The model gave no usable answer: explanation: Input should be a valid dictionary or instance of FixExplanation",
-  "proven": true,
-  "steps": [
-   "detective: bug proven",
-   "planner: plan ready",
-   "coder: service unavailable"
-  ],
-  "models": {
-   "detective": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "planner": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ]
-  },
-  "seconds": 158
- },
- {
-  "bug": "swallowed-zero",
-  "mode": "crew",
-  "claimed": true,
-  "solved": true,
-  "tokens": 17950,
-  "attempts": 1,
-  "reason": "Tests passed and critic approved",
-  "proven": true,
-  "steps": [
-   "detective: bug proven",
-   "planner: plan ready",
-   "coder: attempt 1: patch ready",
-   "tester: tests passed",
-   "critic: approved"
-  ],
-  "models": {
-   "detective": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "planner": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "coder": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "critic": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ]
-  },
-  "seconds": 57
- },
- {
-  "bug": "two-files",
-  "mode": "crew",
-  "claimed": true,
-  "solved": true,
-  "tokens": 22625,
-  "attempts": 1,
-  "reason": "Tests passed and critic approved",
-  "proven": true,
-  "steps": [
-   "detective: bug proven",
-   "planner: plan ready",
-   "coder: attempt 1: patch ready",
-   "tester: tests passed",
-   "critic: approved"
-  ],
-  "models": {
-   "detective": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "planner": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "coder": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ],
-   "critic": [
-    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-   ]
-  },
-  "seconds": 85
- },
- {
-  "bug": "unicode",
-  "mode": "crew",
-  "claimed": true,
-  "solved": true,
-  "tokens": 71616,
-  "attempts": 3,
+  "tokens": 26826,
+  "attempts": 2,
   "reason": "Tests passed and critic approved",
   "proven": true,
   "steps": [
    "detective: bug proven",
    "planner: plan ready",
    "coder: attempt 1: blocked by the rules",
-   "coder: attempt 2: blocked by the rules",
-   "planner: new plan ready",
-   "coder: attempt 3: patch ready",
+   "coder: attempt 2: patch ready",
    "tester: tests passed",
    "critic: approved"
   ],
@@ -628,6 +565,202 @@
     "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
    ]
   },
-  "seconds": 296
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "class Note:\n    def __init__(self, text, tags=None):\n        self.text = text\n        self.tags = tags if tags is not None else []\n\n    def tag(self, name):\n        if name not in self.tags:\n            self.tags.append(name)\n"
+   }
+  ],
+  "seconds": 96
+ },
+ {
+  "bug": "sort-numbers",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 16084,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def newest(versions):\n    return max(versions, key=lambda v: tuple(int(part) for part in v.split('.')))\n"
+   }
+  ],
+  "seconds": 83
+ },
+ {
+  "bug": "sql-injection",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 17115,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def find_user(db, name):\n    return db.execute(\"SELECT id FROM users WHERE name = ?\", (name,)).fetchall()\n"
+   }
+  ],
+  "seconds": 64
+ },
+ {
+  "bug": "swallowed-zero",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 15733,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "DEFAULT = 10\n\n\ndef price(amount, discount=None):\n    percent = discount if discount is not None else DEFAULT\n    return amount * (100 - percent) / 100\n"
+   }
+  ],
+  "seconds": 70
+ },
+ {
+  "bug": "two-files",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 18880,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "from store import Store\n\nstore = Store()\n\n\ndef register(mail, password):\n    store.save(mail.lower(), password)\n\n\ndef login(mail, password):\n    return store.load(mail.lower()) == password\n"
+   }
+  ],
+  "seconds": 62
+ },
+ {
+  "bug": "unicode",
+  "mode": "crew",
+  "claimed": true,
+  "solved": true,
+  "tokens": 17505,
+  "attempts": 1,
+  "reason": "Tests passed and critic approved",
+  "proven": true,
+  "steps": [
+   "detective: bug proven",
+   "planner: plan ready",
+   "coder: attempt 1: patch ready",
+   "tester: tests passed",
+   "critic: approved"
+  ],
+  "models": {
+   "detective": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "planner": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "coder": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ],
+   "critic": [
+    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+   ]
+  },
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "import re\n\n\n_TURKISH_MAP = str.maketrans({\n    '\u00c7': 'c', '\u00e7': 'c',\n    '\u011e': 'g', '\u011f': 'g',\n    'I': 'i', '\u0130': 'i',\n    '\u00d6': 'o', '\u00f6': 'o',\n    '\u015e': 's', '\u015f': 's',\n    '\u00dc': 'u', '\u00fc': 'u',\n    '\u0131': 'i',\n})\n\n\ndef slug(title):\n    text = title.translate(_TURKISH_MAP)\n    text = re.sub(r'[^a-z0-9]+', '-', text.lower())\n    return text.strip('-')\n"
+   }
+  ],
+  "seconds": 115
  }
 ]

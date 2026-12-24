@@ -293,6 +293,15 @@ class ModelAgents:
                 lines = self.index.reader.lines(path)[:500]
                 code.append(f"### {path}\n" + "\n".join(lines))
         settings = self.settings
+        proof = investigation.proof_test
+
+        def check(plan: Plan) -> None:
+            if proof and proof.path in plan.files:
+                raise Rejected(
+                    f"{proof.path} is the proof test. It is finished and locked. List only the "
+                    "files that the Coder has to change."
+                )
+
         result = run_loop(
             self.client,
             "planner",
@@ -301,6 +310,7 @@ class ModelAgents:
             f"{settings.max_files} files and {settings.max_changed_lines} changed lines, including "
             f"the proof test.\n\nCode:\n{'\n\n'.join(code)[:60_000]}{_memory_text(memory)}",
             Plan,
+            check=check,
         )
         self._remember("planner", result.models)
         return Reply(result.value, result.tokens)
@@ -313,7 +323,14 @@ class ModelAgents:
         code = "\n\n".join(box.read_file(path, 1, 400) for path in files)
         edits: list[FileEdit] = []
 
+        proof = investigation.proof_test
+
         def check(answer: CoderAnswer) -> None:
+            # The crew checks all rules again. Saying it here does not cost an attempt.
+            for path in {change.path for change in answer.changes}:
+                existing_test = path in self.index.reader.files and is_test_file(path)
+                if (proof and path == proof.path) or (existing_test and not self.may_edit_tests):
+                    raise Rejected(f"{path} is a locked test. Leave it out and fix the code.")
             edits[:] = apply_replacements(self.index, answer.changes)
             for edit in edits:
                 known = edit.path in self.index.reader.files

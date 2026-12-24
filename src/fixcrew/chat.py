@@ -101,6 +101,9 @@ class ChatAnswer:
 
 Progress = Callable[[str, str], None]
 
+# Some models slip a word of another script into their answer.
+EAST_ASIAN = re.compile("[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+
 SEARCH_PROMPT = f"""You answer simple questions about a code repository from the passages below.
 Rules:
 - Use only the passages. Never use general knowledge about similar projects.
@@ -348,7 +351,20 @@ class RepoChat:
             f"Passages that may help:\n{passages}"
         )
 
+        warned_about_script = False
+
         def check(answer: ExpertAnswer) -> None:
+            nonlocal warned_about_script
+            if (
+                not warned_about_script
+                and EAST_ASIAN.search(answer.answer)
+                and not EAST_ASIAN.search(question)
+            ):
+                warned_about_script = True  # Only once: the code itself may contain such text.
+                raise Rejected(
+                    "The answer contains Chinese, Japanese or Korean characters. Write all of it "
+                    "in the language of the question, unless you quote the code."
+                )
             good = [item for item in answer.evidence if box.was_seen(item)]
             if not good and answer.verdict != "unsure":
                 raise Rejected(
