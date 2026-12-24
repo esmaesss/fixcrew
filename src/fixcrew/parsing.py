@@ -346,6 +346,11 @@ def _html_chunks(path: str, lines: list[str], root: Node) -> list[Chunk]:
     return chunks
 
 
+def has_syntax_error(path: str, text: str) -> bool:
+    suffix = PurePosixPath(path).suffix.lower()
+    return Parser(_language(suffix)).parse(text.encode("utf-8")).root_node.has_error
+
+
 def parse_file(path: str, text: str) -> ParsedFile:
     lines = text.splitlines()
     suffix = PurePosixPath(path).suffix.lower()

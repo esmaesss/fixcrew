@@ -25,18 +25,19 @@ KIMI = "nvidia/moonshotai/kimi-k3.1-pro"
 GLM = "nvidia/z-ai/glm-5.3-flash"
 MINIMAX = "nvidia/minimaxai/minimax-m3.1-flash"
 NEMOTRON = "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+INKLING = "nvidia/thinkingmachines/inkling-2-small"
 HYDROGEN = "gemini/gemini-4-hydrogen"
 FLASH = "gemini/gemini-3.5-flash"
 FLASH_LITE = "gemini/gemini-3.5-flash-lite"
 # Free Gemini 4 Hydrogen allows 20 requests a day. It is kept for the Planner and the Critic, who
 # need one request each, and is the last choice for agents that need many.
 MODEL_CHAINS: dict[str, tuple[str, ...]] = {
-    "detective": (KIMI, FLASH, MINIMAX, NEMOTRON, HYDROGEN),
-    "planner": (HYDROGEN, FLASH, GLM, MINIMAX, NEMOTRON),
-    "coder": (KIMI, FLASH, MINIMAX, NEMOTRON, HYDROGEN),
-    "critic": (HYDROGEN, FLASH, GLM, MINIMAX, NEMOTRON),
+    "detective": (KIMI, FLASH, MINIMAX, NEMOTRON, INKLING, HYDROGEN),
+    "planner": (HYDROGEN, FLASH, GLM, MINIMAX, NEMOTRON, INKLING),
+    "coder": (KIMI, FLASH, MINIMAX, NEMOTRON, INKLING, HYDROGEN),
+    "critic": (HYDROGEN, FLASH, GLM, MINIMAX, NEMOTRON, INKLING),
     "chat": (GLM, FLASH_LITE, NEMOTRON, HYDROGEN),
-    "expert": (KIMI, FLASH, MINIMAX, NEMOTRON, HYDROGEN),
+    "expert": (KIMI, FLASH, MINIMAX, NEMOTRON, INKLING, HYDROGEN),
 }
 EMBEDDING_CHAIN = ("nvidia/nvidia/nemotron-3.5-embed-8b", "gemini/gemini-embedding-2")
 
@@ -139,7 +140,9 @@ class ModelClient:
         self.clock = clock
         self.first_answer_seconds = first_answer_seconds
         self._health_file = health_file  # Remembers failing models for the next start.
-        self._blocked: dict[str, tuple[float, str]] = self._load_health()
+        # Model name: (skip until, reason, failures in a row)
+        self._blocked: dict[str, tuple[float, str, int]] = self._load_health()
+        self._blocked_at: dict[str, float] = {}
         self._lock = threading.Lock()
         self._http = httpx.Client(
             transport=transport,
@@ -147,22 +150,39 @@ class ModelClient:
             headers={"User-Agent": "fixcrew"},
         )
 
-    def _load_health(self) -> dict[str, tuple[float, str]]:
+    def _load_health(self) -> dict[str, tuple[float, str, int]]:
         try:
             saved = json.loads(self._health_file.read_text("utf-8")) if self._health_file else {}
-            return {name: (float(until), str(why)) for name, (until, why) in saved.items()}
+            return {n: (float(until), str(why), int(k)) for n, (until, why, k) in saved.items()}
         except (OSError, ValueError, TypeError, AttributeError):
             return {}
 
-    def _block(self, name: str, why: str, seconds: float) -> None:
+    def _block(self, name: str, why: str, seconds: float, started: float) -> None:
+        """Skip a model for a while, and for longer each time it fails again (at most 6 hours)."""
         with self._lock:
-            self._blocked[name] = (self.clock() + seconds, why)
+            if self._blocked_at.get(name, 0) >= started > 0:
+                return  # Several requests failed at the same time. That counts once.
+            self._blocked_at[name] = self.clock()
+            failures = self._blocked[name][2] + 1 if name in self._blocked else 1
+            seconds = max(seconds, min(seconds * 2 ** (failures - 1), 6 * 3600))
+            self._blocked[name] = (self.clock() + seconds, why, failures)
             if self._health_file:
                 try:
                     self._health_file.parent.mkdir(parents=True, exist_ok=True)
                     self._health_file.write_text(json.dumps(self._blocked), "utf-8")
                 except OSError:
                     pass  # Only a shortcut, so losing it does no harm.
+
+    def _claim(self, name: str) -> None:
+        """Only one request finds out if a model works again. The others keep skipping it."""
+        with self._lock:
+            if name in self._blocked:
+                until, why, failures = self._blocked[name]
+                self._blocked[name] = (max(until, self.clock() + 60), why, failures)
+
+    def _recovered(self, name: str) -> None:
+        with self._lock:
+            self._blocked.pop(name, None)
 
     def _hide_keys(self, text: str) -> str:
         for key in self.keys.values():
@@ -173,7 +193,7 @@ class ModelClient:
         """Models that are being skipped right now, and why."""
         with self._lock:
             now = self.clock()
-            return {model: why for model, (until, why) in self._blocked.items() if until > now}
+            return {m: why for m, (until, why, _) in self._blocked.items() if until > now}
 
     def warm_up(self) -> None:
         """Find out in the background which models are down, so that nobody waits for them."""
@@ -208,11 +228,15 @@ class ModelClient:
         problems = []
         for name in candidates:
             provider, model = name.split("/", 1)
+            self._claim(name)
+            started = self.clock()
             attempt = 0
             rest: float = COOLDOWN_SECONDS
             while True:
                 try:
-                    return call(provider, model)
+                    result = call(provider, model)
+                    self._recovered(name)
+                    return result
                 except _Retry as error:
                     if attempt >= error.limit:
                         problem = str(error)
@@ -225,7 +249,7 @@ class ModelClient:
                     break
             problem = self._hide_keys(problem)
             problems.append(f"{name}: {problem}")
-            self._block(name, problem, rest)
+            self._block(name, problem, rest, started)
         raise ServiceError("No model could answer. " + " | ".join(problems))
 
     def _check(self, response: httpx.Response) -> None:

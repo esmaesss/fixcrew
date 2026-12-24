@@ -1,6 +1,6 @@
 # FixCrew: Yazılım Gereksinimleri Belgesi (SRS)
 
-Sürüm 0.7 · 2026-12-24 · Kaynak: [KARARLAR.md](KARARLAR.md)
+Sürüm 0.8 · 2026-12-25 · Kaynak: [KARARLAR.md](KARARLAR.md)
 
 Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
@@ -8,6 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
+| 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-68, FR-65, FR-66) |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
 | 0.6 | Derin sohbet ve uzman ajan (K-52, K-53) |
 | 0.5 | Model seçimi, sohbetin kapsamı, katmanlar (K-13 değişti, K-45 ile K-51) |
@@ -124,7 +125,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 ### 3.7 Modeller
 - **FR-33** NVIDIA anahtarı yoksa çalışma açık bir kurulum mesajıyla durur. (K-13)
 - **FR-34** Görevler K-45'teki modellere dağıtılır. Gemini anahtarı yoksa Planlayıcı ve Eleştirmen GLM-5.3-Flash kullanır. (K-45, K-46)
-- **FR-35** Model adları ayarlanabilir; kod tek bir modele bağlanmaz. (K-13)
+- **FR-35** Model adları ayarlanabilir; kod tek bir modele bağlanmaz. Seçim `models` ayarıyla değiştirilir. (K-13, K-67)
 
 ### 3.8 Anlatım, ipuçları ve komut satırı
 - **FR-36** PR ve bulgu raporu hatanın nedenini ve en az bir somut ortaya çıkma durumunu sade dille anlatır. Düzeltme varsa gerekçesi, artıları ve eksileri de yazılır. (K-31)
@@ -139,7 +140,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-47** Kodcu son yamayı ve son hatayı tam, öncekileri tek satırlık özet olarak görür. (K-44)
 
 - **FR-48** Eleştirmen issue'yu, teşhisi, yamayı ve test sonucunu görür; Kodcu'nun açıklamasını görmez. (K-50)
-- **FR-49** Geçici servis hatasında en fazla 4 kez beklenip yeniden denenir, sonra yedek modele geçilir. O da başarısızsa bulgu raporu yazılır. Yedek kullanımı PR'da belirtilir. (K-51)
+- **FR-49** Geçici servis hatasında en fazla 4 kez beklenip yeniden denenir, sonra sıradaki yedek modele geçilir. Hiçbiri cevap vermezse bulgu raporu yazılır. Yedek kullanımı PR'da belirtilir. Cevap vermeyen model bir süre atlanır. (K-51, K-60, K-61, K-62)
 - **FR-50** Çekirdek model, kutu, arama ve GitHub'a yalnızca arayüzler üzerinden erişir. (K-49)
 
 ### 3.10 Sohbetin cevaplayacağı sorular
@@ -147,7 +148,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-52** Adı verilen sınıf veya fonksiyon tam adıyla bulunur, tamamı okunur ve çalışma mantığı satır bağlantılarıyla anlatılır. Aynı adda birden çok sonuç varsa hepsi belirtilir. (K-48)
 - **FR-53** "Panelde neler var?" gibi geniş sorularda README, sayfa/rota dosyaları ve ilgili bileşenler birlikte taranır. (K-48)
 - **FR-54** README ile kod çelişirse cevap ikisini de gösterir ve çelişkiyi belirtir. (K-47, K-48)
-- **FR-55** Arama kod, belge, issue ve PR kaynaklarını kapsar; her kanıtın kaynağı belirtilir. (K-47)
+- **FR-55** Arama kod, belge, issue ve PR kaynaklarını kapsar; her kanıtın kaynağı belirtilir. Issue ve PR'lar yalnızca GitHub'da aranır. (K-47, K-68)
 
 - **FR-56** Tek aramayla kanıtlanamayan sorular uzman ajana iletilir. Uzman salt okunur araçlarla birden çok adımda arama yapar, dosya okur ve çağrı zincirini izler. (K-52, K-53)
 - **FR-57** Mimari, çalışma prensibi, backend, frontend, veritabanı ve yetkilendirme soruları cevaplanır. "ACID kullanıyor mu?" gibi sorularda veritabanının sağladığı ile kodun gerçekten kullandığı (ör. transaction) ayrı belirtilir. (K-52)
@@ -161,10 +162,12 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-64** Aynı issue'daki önceki soru-cevaplar bağlama eklenir. Ayrılan alan dolunca en eskiler çıkarılır; başka issue'ların geçmişi kullanılmaz. (K-58)
 
 ### 3.11 v2 gereksinimleri
-- **FR-39** PR inceleme modu, değişen satırlardaki hataları açıklar ve düzeltmeleri GitHub önerisi olarak sunar; önerileri insan uygular. (K-38)
+- **FR-39** PR inceleme modu, değişen satırlardaki hataları açıklar ve düzeltmeleri GitHub önerisi olarak sunar; önerileri insan uygular. `ai-review` etiketiyle başlar; PR kodu çalıştırılmaz. (K-38, K-66)
 - **FR-40** Web paneli yalnızca localhost'ta dinler; geçmişi, değişiklikleri ve sohbeti gösterir. (K-20, K-39)
 - **FR-41** Panelden uygulanan her düzeltme ayrı bir commit olur; geri alma, geçmişi silmeden revert commit'i ile yapılır. (K-39)
 - **FR-42** Panel kod değiştirmeden önce farkı gösterip onay alır, sonra ikinci kez sorar. Bu kural ayarla kapatılamaz. (K-40)
+- **FR-65** Panel ve komut satırı, koddan parçaları modellere göndermeden önce repo başına bir kez izin alır. Günlük sınırlar yerelde uygulanmaz. (K-63, K-64)
+- **FR-66** Panel her ajanı mesleğine uygun, özgün bir karakterle ve o anki durumuyla gösterir. (K-65)
 
 ## 4. Fonksiyonel olmayan gereksinimler
 
@@ -201,6 +204,7 @@ unproven_fix: report       # report veya draft_pr
 max_files: 5
 max_changed_lines: 200
 protected_paths: []
+models: {}                 # ör. {expert: [gemini/gemini-4-hydrogen]}
 ```
 
 Anahtarlar bu dosyaya yazılmaz; GitHub Secrets'ta `NVIDIA_API_KEY` (zorunlu) ve `GEMINI_API_KEY` (önerilen) olarak tutulur.

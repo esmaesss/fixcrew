@@ -81,7 +81,7 @@ def act(repo, server, tmp_path):  # noqa: F811
         sandbox = DemoSandbox()
         sandbox.runs = 5
 
-        def make_agents(index, client, settings):
+        def make_agents(index, client, settings, runner):
             agents = ShopAgents(repo, lambda *_: None)
             agents.fallbacks = lambda: ["coder: other/model"]
             return agents
@@ -93,7 +93,7 @@ def act(repo, server, tmp_path):  # noqa: F811
             GitHub("me/shop", "token", transport=httpx.MockTransport(server)),
             client=model or FakeModel(),
             make_agents=make_agents,
-            make_sandbox=lambda _: contextlib.nullcontext(sandbox),
+            make_sandbox=lambda _, runner: contextlib.nullcontext(sandbox),
             index_file=tmp_path / "action.sqlite",
             now=lambda: NOW,
         ).handle()

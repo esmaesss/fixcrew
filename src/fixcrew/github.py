@@ -27,12 +27,15 @@ from fixcrew.loop import Tool
 from fixcrew.models import FileEdit, Investigation, Issue, Plan
 from fixcrew.ports import ServiceError
 from fixcrew.reader import RepoReader
+from fixcrew.review import review_changes
+from fixcrew.runners import choose_runner
 from fixcrew.sandbox import DockerSandbox
 
 FIX_LABEL = "ai-fix"
+REVIEW_LABEL = "ai-review"
 APPROVED_LABEL = "ai-fix-approved"
 BOT = "github-actions[bot]"
-MARK = re.compile(r"<!-- fixcrew:(fix|ask) user=([\w\[\]-]+)(?: question=(\d+))? -->")
+MARK = re.compile(r"<!-- fixcrew:(fix|ask|review) user=([\w\[\]-]+)(?: question=(\d+))? -->")
 SAVED_PLAN = re.compile(r"<!-- fixcrew:plan ([\w+/=]+) -->")
 AGENTS = ("detective", "planner", "coder", "tester", "critic")
 MAX_COMMENT = 60_000
@@ -309,7 +312,7 @@ class ActionRun:
         *,
         client: ModelClient | None = None,
         make_agents: Callable[..., Any] = ModelAgents,
-        make_sandbox: Callable[[Path], Any] = DockerSandbox,
+        make_sandbox: Callable[..., Any] = DockerSandbox,
         index_file: Path | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -322,7 +325,9 @@ class ActionRun:
         self.make_sandbox = make_sandbox
         self.index_file = index_file
         self.now = now
-        self.issue_number: int = event["issue"]["number"] if "issue" in event else 0
+        # A pull request is also an issue: it has a number, a title, a body and comments.
+        self.item: dict[str, Any] = event.get("issue") or event.get("pull_request") or {}
+        self.issue_number: int = self.item.get("number", 0)
 
     def handle(self) -> str:
         """Return one line for the log."""
@@ -334,6 +339,9 @@ class ActionRun:
             label = self.event["label"]["name"]
             if label in (FIX_LABEL, APPROVED_LABEL):
                 return self._guard(user, lambda s: self._fix(user, label, s), label)
+        if self.name == "pull_request_target" and action == "labeled":
+            if self.event["label"]["name"] == REVIEW_LABEL:
+                return self._guard(user, lambda s: self._review(user, s), REVIEW_LABEL)
         if self.name == "issue_comment" and action == "created":
             body = self.event["comment"]["body"] or ""
             question = re.match(r"\s*/ask\b\s*(.*)", body, re.S)
@@ -343,7 +351,7 @@ class ActionRun:
 
     def _guard(self, user: str, action: Callable[[Settings], str], label: str | None) -> str:
         """Check permission, privacy and keys before any model is called."""
-        t = Texts(is_turkish(f"{self.event['issue']['title']} {self.event['issue']['body'] or ''}"))
+        t = Texts(is_turkish(f"{self.item['title']} {self.item['body'] or ''}"))
         try:
             permission = self.github.permission(user)
         except (GitHubError, httpx.HTTPError):
@@ -453,8 +461,9 @@ class ActionRun:
         mark = f"<!-- fixcrew:fix user={user} -->\n"
         try:
             index = self._open_index()
-            agents = self.make_agents(index, self._client, settings)
-            with self.make_sandbox(self.repo) as sandbox:
+            runner = choose_runner(self.repo, settings)
+            agents = self.make_agents(index, self._client, settings, runner=runner)
+            with self.make_sandbox(self.repo, runner=runner) as sandbox:
                 state = run_crew(
                     issue, self.repo, agents, sandbox, settings,
                     approved=approved, on_start=show, on_step=on_step,
@@ -558,6 +567,41 @@ class ActionRun:
             parts.append(f"<details><summary>{title}</summary>\n\n{listed}\n</details>")
         self.github.edit_comment(answer_id, mark + "\n\n".join(parts))
         return f"Answered ({answer.way})"
+
+    def _review(self, user: str, settings: Settings) -> str:
+        """Comment on a pull request. Its code is only read, never run, and never approved."""
+        t = Texts(is_turkish(f"{self.item['title']} {self.item['body'] or ''}"))
+        mark = f"<!-- fixcrew:review user={user} -->\n"
+        working = t("🔄 Eleştirmen PR'ı inceliyor…", "🔄 The Critic is reading this PR…")
+        status = self.github.comment(self.issue_number, mark + working)
+        if self._rank_today(status, "review") > settings.max_fixes_per_day:
+            text = t("Bugünkü inceleme sınırı doldu.", "The limit of reviews for today is reached.")
+            self.github.edit_comment(status, text)
+            return "Stopped: daily limit"
+        path = f"/pulls/{self.issue_number}"
+        try:
+            head = self.github.call("GET", path)["head"]["sha"]
+            files = self.github.pages(f"{path}/files", limit=300)
+            assert self._client is not None
+            findings, summary = review_changes(
+                self._open_index(), self._client, self.item["title"], self.item["body"] or "", files
+            )
+            if findings:
+                comments = [finding.as_comment(t, safe) for finding in findings]
+                data = {"commit_id": head, "event": "COMMENT", "comments": comments}
+                self.github.call("POST", f"{path}/reviews", json=data)
+        except (ServiceError, GitHubError, httpx.HTTPError) as error:
+            failed = t("İnceleme tamamlanamadı", "The review could not be finished")
+            self.github.edit_comment(status, f"{mark}**{failed}**: {safe(str(error))}")
+            return f"Stopped: {type(error).__name__}"
+        count = t(f"{len(findings)} bulgu", f"{len(findings)} findings")
+        note = t(
+            "Kod çalıştırılmadı, yalnızca okundu. Önerileri uygulamak sana kalmış.",
+            "The code was read, not run. Applying a suggestion is up to you.",
+        )
+        body = f"### {t('PR incelemesi', 'PR review')}: {count}\n{safe(summary)}\n\n{note}"
+        self.github.edit_comment(status, mark + body)
+        return f"Reviewed: {len(findings)} findings"
 
     def _earlier_turns(self, asked: int) -> list[tuple[str, str]]:
         """Questions and answers of this issue only."""

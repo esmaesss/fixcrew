@@ -1,4 +1,6 @@
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
@@ -124,6 +126,50 @@ def test_quota_errors_do_not_waste_time(body, minimum):
     assert "nvidia/first" in made.health()
     now[0] += 2
     assert made.health() == {}
+
+
+def test_a_model_that_keeps_failing_is_tried_less_often():
+    now = [0.0]
+    asked = []
+
+    def handler(request):
+        asked.append(model_of(request))
+        return httpx.Response(404) if asked[-1] == "first" else stream(words("ok"))
+
+    made, _ = client(handler, clock=lambda: now[0])
+    for seconds, expected in ((0, 1), (601, 2), (601, 2), (601, 3)):
+        now[0] += seconds
+        made.chat("chat", [])
+        assert asked.count("first") == expected
+
+
+def test_requests_that_fail_together_count_once():
+    now = [100.0]
+    everybody = threading.Barrier(4)
+
+    def handler(request):
+        if model_of(request) == "second":
+            return stream(words("ok"))
+        everybody.wait(5)
+        return httpx.Response(404)
+
+    made, _ = client(handler, clock=lambda: now[0])
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(lambda _: made.chat("chat", []), range(4)))
+    assert made._blocked["nvidia/first"][2] == 1
+
+
+def test_a_model_that_works_again_is_used():
+    now = [0.0]
+    works = []
+    made, _ = client(
+        lambda r: stream(words("ok")) if works or model_of(r) == "second" else httpx.Response(404),
+        clock=lambda: now[0],
+    )
+    assert made.chat("chat", []).model == "gemini/second"
+    works.append(True)
+    now[0] = 700
+    assert made.chat("chat", []).model == made.chat("chat", []).model == "nvidia/first"
 
 
 def test_timeouts_move_on_at_once():

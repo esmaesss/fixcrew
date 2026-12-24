@@ -24,6 +24,7 @@ def test_defaults_match_the_srs(tmp_path):
         "max_files": 5,
         "max_changed_lines": 200,
         "protected_paths": [],
+        "test_runner": "auto",
         "models": {},
     }
 

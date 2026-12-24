@@ -6,6 +6,10 @@ on:
   issue_comment:
     types: [created]
 
+  # Safe here: only the target branch is checked out, and code of the pull request never runs.
+  pull_request_target:
+    types: [labeled]
+
 permissions: {}
 
 jobs:
@@ -17,6 +21,23 @@ jobs:
       group: fixcrew-fix-${{ github.event.issue.number }}
     permissions:
       contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: esmaesss/fixcrew@main
+        with:
+          nvidia-api-key: ${{ secrets.NVIDIA_API_KEY }}
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+
+  review:
+    if: github.event_name == 'pull_request_target' && github.event.label.name == 'ai-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
       issues: write
       pull-requests: write
     steps:

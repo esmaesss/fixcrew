@@ -33,6 +33,7 @@ class Settings(BaseModel):
     max_files: PositiveInt = 5
     max_changed_lines: PositiveInt = 200
     protected_paths: list[Annotated[str, Field(min_length=1)]] = []
+    test_runner: Literal["auto", "pytest", "jest", "vitest"] = "auto"
     # Other models per role, best first. For example: {expert: [gemini/gemini-4-hydrogen]}
     models: dict[
         Literal["detective", "planner", "coder", "critic", "chat", "expert"],

@@ -36,11 +36,13 @@ def run_demo() -> int:
 
 def run_repo_tests(repo: Path) -> int:
     from fixcrew.ports import ServiceError
+    from fixcrew.runners import choose_runner
     from fixcrew.sandbox import DockerSandbox
 
     print("Installing dependencies and running the tests in an isolated container...")
     try:
-        with DockerSandbox(repo) as sandbox:
+        runner = choose_runner(repo, load_settings(repo))
+        with DockerSandbox(repo, runner=runner) as sandbox:
             results = sandbox.baseline()
     except ServiceError as error:
         print(f"Error: {error}", file=sys.stderr)

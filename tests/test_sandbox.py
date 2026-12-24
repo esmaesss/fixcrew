@@ -10,7 +10,9 @@ from fixcrew.crew import run_crew
 from fixcrew.demo import DEMO_ISSUE, FIXED_CODE, PROOF_TEST, DemoAgents, create_demo_repo
 from fixcrew.models import FileEdit
 from fixcrew.ports import ServiceError
-from fixcrew.sandbox import DockerSandbox, _pack_repo, install_commands, parse_report
+from fixcrew.runners import install_python as install_commands
+from fixcrew.runners import parse_junit as parse_report
+from fixcrew.sandbox import DockerSandbox, _pack_repo
 
 PROOF = FileEdit(path="tests/test_issue_1.py", new_text=PROOF_TEST)
 FIX = FileEdit(path="src/stats.py", new_text=FIXED_CODE)

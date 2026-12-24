@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-24 · Durum: Kararların hepsi (K-01 ile K-59 arası) Esma tarafından onaylandı
+Tarih: 2026-12-25 · Durum: K-01 ile K-59 arası Esma tarafından onaylandı; K-60 ile K-68 arası kodlarken alındı, Esma'nın onayını bekliyor
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -91,3 +91,17 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-57 | Sohbet güvenliği | Modele anahtar verilmez; sohbet yalnızca okur, kod çalıştırmaz. |
 | K-58 | Sohbet hafızası | Aynı issue'daki önceki sorular hatırlanır, başka issue'lara karışmaz. Soru sayısı sınırı yoktur; ayrılan bağlam alanı dolunca en eski konuşmalar düşer. |
 | K-59 | Canlı yorum görünümü | Deneme sayısı ve her ajan için durum simgeli satır: tamamlandı, çalışıyor, bekliyor. |
+
+## Kodlarken alınan kararlar (Esma'nın onayını bekliyor)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-60 | Yedek model sırası | K-45'teki modeller ilk sırada kalır. Arkalarına çalıştığı denenmiş modeller eklendi: Gemini 3.5 Flash, Nemotron 3.5 Super VL ve Inkling 2 Small; sohbette Gemini 3.5 Flash-Lite; aramada Gemini Embedding 2. | 24-25 Aralık gecesi Kimi K3.1 Pro, GLM-5.3-Flash ve MiniMax M3.1 Flash hiçbir denemede cevap vermedi; Nemotron 3.5 Embed 8B de hata verdi. |
+| K-61 | Gemini kotası | Gemini 4 Hydrogen, tek istekle iş gören Planlayıcı ve Eleştirmen'e ayrılır; çok istek yapan ajanlarda en son yedektir. | Ücretsiz planda günde 20 istek veriyor (Google'ın hata mesajından okundu). |
+| K-62 | Cevap vermeyen model | Bir süre atlanır; üst üste başarısız oldukça süre uzar, en fazla 6 saat. | Her soruda aynı zaman aşımını beklememek için. |
+| K-63 | Panelde gönderme izni | Panel ve komut satırı, koddan parçaların NVIDIA ve Google'a gideceğini söyleyip repo başına bir kez izin alır. | Yerel klasörün private olup olmadığı bilinemez (K-03'ün yerel karşılığı). |
+| K-64 | Yerelde günlük sınır | Günlük düzeltme ve soru sınırları yalnızca GitHub'da uygulanır. | Yerelde anahtar da bilgisayar da kullanıcının kendisinin. |
+| K-65 | Karakterler | Ekip, mesleğine göre giyinmiş özgün kaplumbağalardır. Yapay zekâ olmayan Testçi robottur. | Ninja Turtles karakterleri telifli olduğu için kopyalanmadı. |
+| K-66 | PR inceleme tetiği | Yazma yetkili biri PR'a `ai-review` etiketi koyar. PR kodu yalnızca okunur, çalıştırılmaz; PR onaylanmaz. | K-04 ve K-38 ile uyumlu, fork'lardan gelen PR'larda da güvenli. |
+| K-67 | Model ayarı | `.fixcrew.yml` içindeki `models` ile her görevin modelleri değiştirilebilir. | K-13 ve FR-35. |
+| K-68 | Issue'larda arama | Issue ve PR'lar yalnızca GitHub'daki `/ask` içinde, gerektiğinde kelimeyle aranır; indekse yazılmaz. | Yerelde GitHub anahtarı istenmez, indeks küçük kalır. |

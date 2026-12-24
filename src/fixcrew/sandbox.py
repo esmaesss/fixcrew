@@ -4,7 +4,7 @@ Dependencies are installed with network access. Tests then run without any netwo
 step gets the host's environment, files, API keys or Docker socket: nothing is mounted, and
 the repo is copied in without its Git data and secret files.
 
-Limit: a patch runs in the same process as pytest, so code written to forge test results
+Limit: a patch runs in the same process as its tests, so code written to forge test results
 could do so. The Critic and the human reviewer are the defence against that.
 """
 
@@ -15,67 +15,19 @@ import shlex
 import subprocess
 import tarfile
 import time
-import tomllib
 import uuid
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Self
-from xml.etree import ElementTree
 
 from fixcrew.models import CheckResult, FileEdit
 from fixcrew.patching import describe_edits
 from fixcrew.ports import ServiceError
 from fixcrew.rules import SECRET_FILES, matches
+from fixcrew.runners import REPORT, RUNNERS, Runner, TestResults
 
-DOCKERFILE = """\
-FROM python:3.12-slim
-RUN useradd --create-home --uid 1000 crew && install -d -o crew -g crew /work /venv /report
-USER crew
-WORKDIR /work
-RUN python -m venv /venv
-ENV PATH=/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \\
-    PIP_NO_CACHE_DIR=1 SETUPTOOLS_SCM_PRETEND_VERSION=0.0.0
-"""
-REPORT = "/report/report.xml"
 MAX_REPORT_BYTES = 20_000_000
 SKIPPED_FOLDERS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox"}
-REQUIREMENT_FILES = (
-    "requirements.txt",
-    "requirements-dev.txt",
-    "requirements-test.txt",
-    "requirements_dev.txt",
-    "requirements_test.txt",
-    "dev-requirements.txt",
-    "test-requirements.txt",
-    "requirements/dev.txt",
-    "requirements/test.txt",
-)
-TEST_EXTRAS = ("test", "tests", "testing", "dev")
-
-TestResults = dict[str, str]
-"""Maps a test's id to "passed", "failed", "error" or "skipped"."""
-
-
-def install_commands(repo: Path) -> list[list[str]]:
-    """Work out how to install the repo and its test dependencies."""
-    pip = ["pip", "install", "--quiet"]
-    commands = [[*pip, "-r", name] for name in REQUIREMENT_FILES if (repo / name).is_file()]
-    project: dict = {}
-    if (repo / "pyproject.toml").is_file():
-        try:
-            project = tomllib.loads((repo / "pyproject.toml").read_text(encoding="utf-8"))
-        except (OSError, ValueError) as error:
-            raise ServiceError(f"pyproject.toml cannot be read: {error}") from error
-    if "project" in project or "build-system" in project or (repo / "setup.py").is_file():
-        optional = project.get("project", {}).get("optional-dependencies", {})
-        extras = [name for name in TEST_EXTRAS if name in optional]
-        commands.append([*pip, "-e", f".[{','.join(extras)}]" if extras else "."])
-    groups = [name for name in TEST_EXTRAS if name in project.get("dependency-groups", {})]
-    if groups:
-        commands.append(["pip", "install", "--quiet", "--upgrade", "pip"])
-        commands.append([*pip, *(part for name in groups for part in ("--group", name))])
-    commands.append([*pip, "pytest"])  # Does nothing if the repo already installed it.
-    return commands
 
 
 def _pack_repo(repo: Path) -> bytes:
@@ -114,36 +66,6 @@ def _pack_edits(edits: Iterable[FileEdit]) -> bytes:
     return buffer.getvalue()
 
 
-def parse_report(xml: bytes) -> TestResults:
-    """Read pytest's JUnit report. It comes from untrusted code, so expect anything."""
-    if b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:
-        raise ValueError("unexpected markup in the test report")
-    try:
-        cases = list(ElementTree.fromstring(xml).iter("testcase"))
-    except ElementTree.ParseError as error:
-        raise ValueError(f"broken test report: {error}") from error
-    rank = {"passed": 0, "skipped": 1, "failed": 2, "error": 3}
-    results: TestResults = {}
-    for case in cases:
-        tags = {child.tag for child in case}
-        result = (
-            "error"
-            if "error" in tags
-            else "failed"
-            if "failure" in tags
-            else "skipped"
-            if "skipped" in tags
-            else "passed"
-        )
-        name = f"{case.get('file') or case.get('classname')}::{case.get('name')}"
-        if case.get("file") and "." in (case.get("classname") or ""):
-            # Keeps methods with the same name in different test classes apart.
-            name = f"{case.get('file')}::{case.get('classname')}::{case.get('name')}"
-        # A test can be listed twice, for example when its cleanup fails. The worst one counts.
-        results[name] = max(results.get(name, result), result, key=rank.__getitem__)
-    return results
-
-
 class DockerSandbox:
     """Implements the `Sandbox` port. Use it in a `with` block so that it cleans up."""
 
@@ -151,6 +73,7 @@ class DockerSandbox:
         self,
         repo: Path,
         *,
+        runner: Runner = RUNNERS["pytest"],
         docker: str | None = None,
         memory: str = "2g",
         cpus: str = "2",
@@ -158,6 +81,7 @@ class DockerSandbox:
         install_seconds: int = 600,
     ) -> None:
         self.repo = repo
+        self.runner = runner
         self.docker = docker or os.environ.get("FIXCREW_DOCKER", "docker")
         self.test_seconds = test_seconds
         self.install_seconds = install_seconds
@@ -262,10 +186,11 @@ class DockerSandbox:
         """Build an image that contains the repo and its dependencies."""
         if self._image:
             return self._image
-        base = f"fixcrew-base:{hashlib.sha256(DOCKERFILE.encode()).hexdigest()[:12]}"
+        dockerfile = self.runner.dockerfile.encode()
+        base = f"fixcrew-base:{hashlib.sha256(dockerfile).hexdigest()[:12]}"
         if self._run("image", "inspect", base, check=False).returncode:
-            self._run("build", "--quiet", f"--tag={base}", "-", stdin=DOCKERFILE.encode())
-        script = "set -e\n" + "\n".join(shlex.join(line) for line in install_commands(self.repo))
+            self._run("build", "--quiet", f"--tag={base}", "-", stdin=dockerfile)
+        script = "set -e\n" + "\n".join(shlex.join(line) for line in self.runner.install(self.repo))
         image = f"fixcrew-run:{self.run_id}"
         code, output, _ = self._execute(
             base,
@@ -284,25 +209,12 @@ class DockerSandbox:
     def _test(
         self, edits: Sequence[FileEdit], only: str | None = None
     ) -> tuple[TestResults | None, str]:
-        """Run the tests on a fresh copy. Results are None if pytest did not finish."""
+        """Run the tests on a fresh copy. Results are None if they did not finish."""
         image = self._prepare()
         describe_edits(self.repo, edits)  # Refuses paths that lead outside the repo.
-        pytest = [
-            "python",
-            "-m",
-            "pytest",
-            "-p",
-            "no:cacheprovider",
-            "--continue-on-collection-errors",
-            "--tb=short",
-            "-o",
-            "junit_family=xunit1",
-            f"--junitxml={REPORT}",
-        ]
-        if only:
-            pytest += ["--", only]
+        command = self.runner.command(only)
         deleted = [edit.path for edit in edits if edit.new_text is None]
-        script = f'rm -f -- "$@"; exec {shlex.join(pytest)}'
+        script = f'rm -f -- "$@"; exec {shlex.join(command)}'
         code, output, report = self._execute(
             image,
             ["sh", "-c", script, "sh", *deleted],
@@ -313,9 +225,9 @@ class DockerSandbox:
         if code is None:
             return None, f"The tests did not finish in {self.test_seconds} seconds\n{output}"
         if report is None:
-            return None, f"pytest stopped without a report (exit code {code})\n{output}"
+            return None, f"{self.runner.name} stopped without a report (exit code {code})\n{output}"
         try:
-            return parse_report(report), output
+            return self.runner.parse(report), output
         except ValueError as error:
             return None, str(error)
 

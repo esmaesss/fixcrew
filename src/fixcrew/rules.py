@@ -27,7 +27,18 @@ TEST_CONFIG_FILES = {
     "pyproject.toml",
     "tox.ini",
     "setup.cfg",
+    "package.json",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
 }
+TEST_CONFIG_PATTERNS = (
+    "jest.config.*",
+    "jest.setup.*",
+    "vitest.*",
+    "vite.config.*",
+    "babel.config.*",
+)
 
 
 def is_unsafe_path(path: str) -> bool:
@@ -57,10 +68,11 @@ def is_test_file(path: str) -> bool:
     parts = PurePosixPath(path.lower()).parts
     name = parts[-1]
     return (
-        any(part in ("test", "tests") for part in parts[:-1])
+        any(part in ("test", "tests", "__tests__") for part in parts[:-1])
         or name.startswith("test_")
         or name.endswith("_test.py")
         or name in ("test.py", "tests.py")
+        or matches(name, ("*.test.*", "*.spec.*"))
     )
 
 
@@ -83,7 +95,9 @@ def check_patch(changes: Sequence[FileChange], settings: Settings) -> list[str]:
                 problems.append(f"{path}: unsafe path")
             elif matches(path, protected):
                 problems.append(f"{path}: protected file")
-            elif PurePosixPath(path.lower()).name in TEST_CONFIG_FILES:
+            elif PurePosixPath(path.lower()).name in TEST_CONFIG_FILES or matches(
+                path, TEST_CONFIG_PATTERNS
+            ):
                 problems.append(f"{path}: test settings cannot be changed")
             elif change.status != "added" and is_test_file(path):
                 problems.append(f"{path}: existing tests cannot be changed")

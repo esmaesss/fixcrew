@@ -25,6 +25,7 @@ from fixcrew.patching import PatchError, apply_edits, describe_edits
 from fixcrew.ports import Agents, Sandbox, ServiceError
 from fixcrew.reader import RepoReader
 from fixcrew.rules import check_patch
+from fixcrew.runners import choose_runner
 
 Action = Literal["apply", "undo"]
 CONFIRM_SECONDS = 300
@@ -222,12 +223,13 @@ class Workspace:
         from fixcrew.agents import ModelAgents
 
         self.prepare_index()
-        return ModelAgents(self.index, self.client, settings, on_use=on_use)
+        runner = choose_runner(self.repo, settings)
+        return ModelAgents(self.index, self.client, settings, runner=runner, on_use=on_use)
 
     def _docker_sandbox(self) -> AbstractContextManager[Sandbox]:
         from fixcrew.sandbox import DockerSandbox
 
-        return DockerSandbox(self.repo)
+        return DockerSandbox(self.repo, runner=choose_runner(self.repo, load_settings(self.repo)))
 
     def runs(self) -> list[Run]:
         saved = {run.id: run for run in self._load_all("runs", Run)} | dict(self._live)

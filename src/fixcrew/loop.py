@@ -322,11 +322,33 @@ def _json_part(text: str) -> str:
     return text[start : end + 1] if 0 <= start < end else ""
 
 
+def _validate[T: BaseModel](answer_type: type[T], text: str) -> T:
+    """Some models write a nested object as a text that contains JSON. Accept that too."""
+    try:
+        return answer_type.model_validate_json(text)
+    except ValidationError as error:
+        nested = [item for item in error.errors() if isinstance(item["input"], str) and item["loc"]]
+        if not nested:
+            raise
+        data = json.loads(text)
+        for item in nested:
+            try:
+                value = json.loads(item["input"])
+            except ValueError:
+                continue
+            if isinstance(value, dict | list):
+                parent = data
+                for key in item["loc"][:-1]:
+                    parent = parent[key]
+                parent[item["loc"][-1]] = value
+        return answer_type.model_validate(data)
+
+
 def _parse_answer[T: BaseModel](
     answer_type: type[T], text: str, check: Callable[[T], None]
 ) -> tuple[T | None, str]:
     try:
-        answer = answer_type.model_validate_json(text)
+        answer = _validate(answer_type, text)
         check(answer)
         return answer, ""
     except ValidationError as error:
