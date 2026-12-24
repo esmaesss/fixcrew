@@ -23,6 +23,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["docker: runs real containers, skipped when Docker is not available"]
 
 [tool.ruff]
 line-length = 100

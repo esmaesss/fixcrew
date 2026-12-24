@@ -7,10 +7,7 @@ from pathlib import PurePosixPath
 from fixcrew.config import CONFIG_FILE, Settings
 from fixcrew.models import FileChange
 
-ALWAYS_PROTECTED = (
-    ".github/",
-    ".git/",
-    CONFIG_FILE,
+SECRET_FILES = (
     ".env",
     ".env.*",
     "*.pem",
@@ -20,6 +17,7 @@ ALWAYS_PROTECTED = (
     "id_rsa*",
     "id_ed25519*",
 )
+ALWAYS_PROTECTED = (".github/", ".git/", CONFIG_FILE, *SECRET_FILES)
 
 # These can switch tests off, so even adding a new one is not allowed.
 TEST_CONFIG_FILES = {
@@ -41,7 +39,7 @@ def is_unsafe_path(path: str) -> bool:
     )
 
 
-def _matches(path: str, patterns: Iterable[str]) -> bool:
+def matches(path: str, patterns: Iterable[str]) -> bool:
     """`dir/` matches a folder, `*.key` a file name anywhere, `a/*.py` a full path."""
     path = path.lower()
     name = PurePosixPath(path).name
@@ -83,7 +81,7 @@ def check_patch(changes: Sequence[FileChange], settings: Settings) -> list[str]:
         for path in filter(None, (change.path, change.old_path)):
             if is_unsafe_path(path):
                 problems.append(f"{path}: unsafe path")
-            elif _matches(path, protected):
+            elif matches(path, protected):
                 problems.append(f"{path}: protected file")
             elif PurePosixPath(path.lower()).name in TEST_CONFIG_FILES:
                 problems.append(f"{path}: test settings cannot be changed")
