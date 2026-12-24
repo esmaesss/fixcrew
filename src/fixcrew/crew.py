@@ -101,6 +101,7 @@ def run_crew(
     settings: Settings,
     *,
     approved: ApprovedPlan | None = None,
+    on_start: Callable[[str], None] = lambda agent: None,
     on_step: Callable[[Step], None] = lambda step: None,
     clock: Callable[[], float] = time.monotonic,
 ) -> CrewState:
@@ -202,6 +203,7 @@ def run_crew(
 
         def run(state: CrewState) -> dict[str, Any]:
             since = clock()
+            on_start(node.__name__)
             try:
                 return node(state)
             except ServiceError as error:

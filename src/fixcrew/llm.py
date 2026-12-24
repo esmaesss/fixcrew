@@ -28,13 +28,15 @@ NEMOTRON = "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
 HYDROGEN = "gemini/gemini-4-hydrogen"
 FLASH = "gemini/gemini-3.5-flash"
 FLASH_LITE = "gemini/gemini-3.5-flash-lite"
+# Free Gemini 4 Hydrogen allows 20 requests a day. It is kept for the Planner and the Critic, who
+# need one request each, and is the last choice for agents that need many.
 MODEL_CHAINS: dict[str, tuple[str, ...]] = {
-    "detective": (KIMI, HYDROGEN, FLASH, MINIMAX, NEMOTRON),
+    "detective": (KIMI, FLASH, MINIMAX, NEMOTRON, HYDROGEN),
     "planner": (HYDROGEN, FLASH, GLM, MINIMAX, NEMOTRON),
-    "coder": (KIMI, HYDROGEN, FLASH, MINIMAX, NEMOTRON),
+    "coder": (KIMI, FLASH, MINIMAX, NEMOTRON, HYDROGEN),
     "critic": (HYDROGEN, FLASH, GLM, MINIMAX, NEMOTRON),
     "chat": (GLM, FLASH_LITE, NEMOTRON, HYDROGEN),
-    "expert": (KIMI, HYDROGEN, FLASH, MINIMAX, NEMOTRON),
+    "expert": (KIMI, FLASH, MINIMAX, NEMOTRON, HYDROGEN),
 }
 EMBEDDING_CHAIN = ("nvidia/nvidia/nemotron-3.5-embed-8b", "gemini/gemini-embedding-2")
 
@@ -235,7 +237,7 @@ class ModelClient:
         if response.status_code == 429:
             wait = self._quota_wait(response)
             if "PerDay" in response.text:
-                raise _Retry(f"daily quota used up. {message}", limit=0, rest=3600)
+                raise _Retry(f"daily quota used up. {message}", limit=0, rest=max(wait, 3600))
             if wait > 20:  # Another model answers sooner than this one recovers.
                 raise _Retry(message, limit=0, rest=wait)
             raise _Retry(message, limit=2, wait=wait, rest=60)

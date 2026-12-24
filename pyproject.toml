@@ -37,6 +37,9 @@ fixcrew = "fixcrew.cli:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+"fixcrew.web" = ["static/**/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["docker: runs real containers, skipped when Docker is not available"]
@@ -44,6 +47,9 @@ markers = ["docker: runs real containers, skipped when Docker is not available"]
 [tool.ruff]
 line-length = 100
 extend-exclude = ["examples"]
+
+[tool.ruff.lint.per-file-ignores]
+"scripts/draw_crew.py" = ["E501"]  # Long SVG paths are easier to edit on one line.
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]

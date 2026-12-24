@@ -60,6 +60,7 @@ CODER_PROMPT = f"""You are Coder in a bug-fixing crew. Fix the bug by following 
 - Change as little as possible and keep the style of the code. Fix the cause, do not special-case
   the test.
 - You cannot change existing tests, the proof test, test settings, .github or secret files.
+- Name real pros and cons of the change. Leave a list empty if there is nothing to say.
 - If your last attempt failed, use its error message and do something different.
 {UNTRUSTED}"""
 
