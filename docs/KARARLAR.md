@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-25 · Durum: K-60 dışında K-01 ile K-69 arası Esma tarafından onaylandı; K-60 modeller denendikten sonra kesinleşecek
+Tarih: 2026-12-25 · Durum: K-60 dışında K-01 ile K-71 arası Esma tarafından onaylandı; K-60 modeller denendikten sonra kesinleşecek
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -92,7 +92,7 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-58 | Sohbet hafızası | Aynı issue'daki önceki sorular hatırlanır, başka issue'lara karışmaz. Soru sayısı sınırı yoktur; ayrılan bağlam alanı dolunca en eski konuşmalar düşer. |
 | K-59 | Canlı yorum görünümü | Deneme sayısı ve her ajan için durum simgeli satır: tamamlandı, çalışıyor, bekliyor. |
 
-## Kodlarken alınan kararlar (K-61 ile K-69 arası 2026-12-25'te onaylandı, K-60 bekliyor)
+## Kodlarken alınan kararlar (K-61 ile K-71 arası 2026-12-25'te onaylandı, K-60 bekliyor)
 
 | No | Konu | Karar | Neden |
 |---|---|---|---|
@@ -102,7 +102,9 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-63 | Panelde gönderme izni | Panel ve komut satırı, koddan parçaların NVIDIA ve Google'a gideceğini söyleyip repo başına bir kez izin alır. | Yerel klasörün private olup olmadığı bilinemez (K-03'ün yerel karşılığı). |
 | K-64 | Yerelde günlük sınır | Günlük düzeltme ve soru sınırları yalnızca GitHub'da uygulanır. | Yerelde anahtar da bilgisayar da kullanıcının kendisinin. |
 | K-65 | Karakterler | Ekip, mesleğine göre giyinmiş özgün kaplumbağalardır. Yapay zekâ olmayan Testçi robottur. | Ninja Turtles karakterleri telifli olduğu için kopyalanmadı. |
-| K-66 | PR inceleme tetiği | Yazma yetkili biri PR'a `ai-review` etiketi koyar. PR kodu yalnızca okunur, çalıştırılmaz; PR onaylanmaz. | K-04 ve K-38 ile uyumlu, fork'lardan gelen PR'larda da güvenli. |
+| K-66 | PR inceleme tetiği (K-70 ile değişti) | Yazma yetkili biri PR'a `ai-review` etiketi koyar. PR kodu yalnızca okunur, çalıştırılmaz; PR onaylanmaz. | K-04 ve K-38 ile uyumlu, fork'lardan gelen PR'larda da güvenli. |
 | K-67 | Model ayarı | `.fixcrew.yml` içindeki `models` ile her görevin modelleri değiştirilebilir. | K-13 ve FR-35. |
 | K-68 | Issue'larda arama | Issue ve PR'lar yalnızca GitHub'daki `/ask` içinde, gerektiğinde kelimeyle aranır; indekse yazılmaz. | Yerelde GitHub anahtarı istenmez, indeks küçük kalır. |
 | K-69 | Test aracı | `test_runner` ayarı `auto`, `pytest`, `jest` veya `vitest` olur. `auto`, Python projesinde pytest'i, yoksa `package.json` içindeki aracı seçer. | K-18. İki dilli repolarda kullanıcı seçebilsin diye. |
+| K-70 | PR inceleme tetiği | İncelemeyi, yazma yetkili birinin PR'a yazdığı `/review` yorumu başlatır. `ai-review` etiketi kaldırıldı. | GitHub herkese açık repolarda `pull_request_target` olayını varsayılan olarak engelliyor. Yorum olayı, kullanıcının güvenlik ayarını gevşetmeden ve fork PR'larında da çalışır. |
+| K-71 | Açıklama dili | Türkçe issue'da açıklamalar Türkçe istenir. İngilizce gelirse bir kez geri çevrilir; yine İngilizce gelirse kabul edilir. | İlk gerçek denemede Türkçe issue'ya İngilizce açıklama geldi. Doğru bir düzeltme yalnızca dili yüzünden kaybolmasın. |

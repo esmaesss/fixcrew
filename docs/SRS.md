@@ -1,6 +1,6 @@
 # FixCrew: Yazılım Gereksinimleri Belgesi (SRS)
 
-Sürüm 0.8 · 2026-12-25 · Kaynak: [KARARLAR.md](KARARLAR.md)
+Sürüm 0.9 · 2026-12-25 · Kaynak: [KARARLAR.md](KARARLAR.md)
 
 Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
@@ -8,6 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
+| 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
 | 0.6 | Derin sohbet ve uzman ajan (K-52, K-53) |
@@ -162,7 +163,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-64** Aynı issue'daki önceki soru-cevaplar bağlama eklenir. Ayrılan alan dolunca en eskiler çıkarılır; başka issue'ların geçmişi kullanılmaz. (K-58)
 
 ### 3.11 v2 gereksinimleri
-- **FR-39** PR inceleme modu, değişen satırlardaki hataları açıklar ve düzeltmeleri GitHub önerisi olarak sunar; önerileri insan uygular. `ai-review` etiketiyle başlar; PR kodu çalıştırılmaz. (K-38, K-66)
+- **FR-39** PR inceleme modu, değişen satırlardaki hataları açıklar ve düzeltmeleri GitHub önerisi olarak sunar; önerileri insan uygular. Yazma yetkili birinin PR'a yazdığı `/review` yorumuyla başlar; PR kodu çalıştırılmaz. (K-38, K-70)
 - **FR-40** Web paneli yalnızca localhost'ta dinler; geçmişi, değişiklikleri ve sohbeti gösterir. (K-20, K-39)
 - **FR-41** Panelden uygulanan her düzeltme ayrı bir commit olur; geri alma, geçmişi silmeden revert commit'i ile yapılır. (K-39)
 - **FR-42** Panel kod değiştirmeden önce farkı gösterip onay alır, sonra ikinci kez sorar. Bu kural ayarla kapatılamaz. (K-40)
