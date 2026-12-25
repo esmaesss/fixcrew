@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-25 · Durum: K-01 ile K-59 arası Esma tarafından onaylandı; K-60 ile K-69 arası kodlarken alındı, Esma'nın onayını bekliyor
+Tarih: 2026-12-25 · Durum: K-60 dışında K-01 ile K-69 arası Esma tarafından onaylandı; K-60 modeller denendikten sonra kesinleşecek
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -92,7 +92,7 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-58 | Sohbet hafızası | Aynı issue'daki önceki sorular hatırlanır, başka issue'lara karışmaz. Soru sayısı sınırı yoktur; ayrılan bağlam alanı dolunca en eski konuşmalar düşer. |
 | K-59 | Canlı yorum görünümü | Deneme sayısı ve her ajan için durum simgeli satır: tamamlandı, çalışıyor, bekliyor. |
 
-## Kodlarken alınan kararlar (Esma'nın onayını bekliyor)
+## Kodlarken alınan kararlar (K-61 ile K-69 arası 2026-12-25'te onaylandı, K-60 bekliyor)
 
 | No | Konu | Karar | Neden |
 |---|---|---|---|
