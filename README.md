@@ -82,13 +82,14 @@ Fixing works for Python (pytest) and for JavaScript and TypeScript (Jest or Vite
 | Label `ai-fix` on an issue | Write access | A live status comment, then a pull request or a report |
 | Label `ai-fix-approved` | Write access | Continues after a plan, if `require_plan_approval` is on |
 | Comment `/ask <question>` | Read access* | An answer with links to the lines |
-| Label `ai-review` on a pull request | Write access | Comments with suggestions you can accept |
+| Comment `/review` on a pull request | Write access | Comments with suggestions you can accept |
 
 \* On a public repo that is anyone with a GitHub account, using your quota: 30 questions a day and 5
 per person. Set `ask_permission: write` to change that. Private repos are off until you set
 `allow_private: true`. All settings are in the [requirements](docs/SRS.md), section 5.
 
-> The GitHub part is tested against a simulated GitHub. It has not run on real GitHub yet.
+> First runs on real GitHub, 2026-12-25: `/ask` answered in 20 s and `ai-fix` opened a correct pull
+> request in 4 minutes. `/review` is only tested against a simulated GitHub so far.
 
 ## Safety
 

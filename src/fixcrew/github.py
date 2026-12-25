@@ -1,4 +1,4 @@
-"""Run FixCrew inside GitHub Actions: labels, `/ask`, a live comment and pull requests.
+"""Run FixCrew inside GitHub Actions: labels, `/ask`, `/review`, a live comment and pull requests.
 
 There is no code here that merges or approves anything.
 """
@@ -18,10 +18,11 @@ from typing import Any, Literal
 import httpx
 
 from fixcrew.agents import ModelAgents
-from fixcrew.chat import RepoChat, is_turkish
+from fixcrew.chat import RepoChat
 from fixcrew.config import ConfigError, Settings, load_settings
 from fixcrew.crew import ApprovedPlan, CrewState, Step, run_crew
 from fixcrew.index import RepoIndex, cache_folder
+from fixcrew.language import is_turkish
 from fixcrew.llm import ModelClient, load_keys
 from fixcrew.loop import Tool
 from fixcrew.models import FileEdit, Investigation, Issue, Plan
@@ -32,7 +33,6 @@ from fixcrew.runners import choose_runner
 from fixcrew.sandbox import DockerSandbox
 
 FIX_LABEL = "ai-fix"
-REVIEW_LABEL = "ai-review"
 APPROVED_LABEL = "ai-fix-approved"
 BOT = "github-actions[bot]"
 MARK = re.compile(r"<!-- fixcrew:(fix|ask|review) user=([\w\[\]-]+)(?: question=(\d+))? -->")
@@ -326,7 +326,7 @@ class ActionRun:
         self.index_file = index_file
         self.now = now
         # A pull request is also an issue: it has a number, a title, a body and comments.
-        self.item: dict[str, Any] = event.get("issue") or event.get("pull_request") or {}
+        self.item: dict[str, Any] = event.get("issue") or {}
         self.issue_number: int = self.item.get("number", 0)
 
     def handle(self) -> str:
@@ -338,18 +338,26 @@ class ActionRun:
         if self.name == "issues" and action == "labeled":
             label = self.event["label"]["name"]
             if label in (FIX_LABEL, APPROVED_LABEL):
-                return self._guard(user, lambda s: self._fix(user, label, s), label)
-        if self.name == "pull_request_target" and action == "labeled":
-            if self.event["label"]["name"] == REVIEW_LABEL:
-                return self._guard(user, lambda s: self._review(user, s), REVIEW_LABEL)
+                return self._guard(user, lambda s: self._fix(user, label, s), label=label)
         if self.name == "issue_comment" and action == "created":
             body = self.event["comment"]["body"] or ""
             question = re.match(r"\s*/ask\b\s*(.*)", body, re.S)
             if question and question[1].strip():
-                return self._guard(user, lambda s: self._ask(user, question[1].strip(), s), None)
+                return self._guard(
+                    user, lambda s: self._ask(user, question[1].strip(), s), asks=True
+                )
+            if re.match(r"\s*/review(?!\S)", body):
+                return self._guard(user, lambda s: self._review(user, s))
         return "Nothing to do"
 
-    def _guard(self, user: str, action: Callable[[Settings], str], label: str | None) -> str:
+    def _guard(
+        self,
+        user: str,
+        action: Callable[[Settings], str],
+        *,
+        label: str | None = None,
+        asks: bool = False,
+    ) -> str:
         """Check permission, privacy and keys before any model is called."""
         t = Texts(is_turkish(f"{self.item['title']} {self.item['body'] or ''}"))
         try:
@@ -362,7 +370,7 @@ class ActionRun:
             if permission == "write":
                 self.github.comment(self.issue_number, f"**FixCrew**: {safe(str(error))}")
             return f"Stopped: {error}"
-        needed = "write" if label else settings.ask_permission
+        needed = settings.ask_permission if asks else "write"
         if permission != "write" and permission != needed:
             return f"Stopped: {user} needs {needed} permission"
         try:
@@ -571,6 +579,13 @@ class ActionRun:
     def _review(self, user: str, settings: Settings) -> str:
         """Comment on a pull request. Its code is only read, never run, and never approved."""
         t = Texts(is_turkish(f"{self.item['title']} {self.item['body'] or ''}"))
+        if "pull_request" not in self.item:
+            text = t(
+                "`/review` yalnızca bir pull request'in altında çalışır.",
+                "`/review` only works in a pull request.",
+            )
+            self.github.comment(self.issue_number, f"**FixCrew**: {text}")
+            return "Nothing to do: this is not a pull request"
         mark = f"<!-- fixcrew:review user={user} -->\n"
         working = t("🔄 Eleştirmen PR'ı inceliyor…", "🔄 The Critic is reading this PR…")
         status = self.github.comment(self.issue_number, mark + working)

@@ -6,6 +6,8 @@ from test_chat import SHOP, FakeModel
 from fixcrew.agents import ModelAgents
 from fixcrew.config import Settings
 from fixcrew.index import RepoIndex
+from fixcrew.language import Explanations
+from fixcrew.loop import Rejected
 from fixcrew.models import CheckResult, CoderMemory, FileEdit, Investigation, Issue, Plan
 from fixcrew.reader import RepoReader
 
@@ -138,3 +140,40 @@ def test_planner_and_critic_answer_without_tools(crew):
     assert not verdict.passed and "satisfies" in verdict.details
     for _, _, options in model.requests:
         assert [tool["function"]["name"] for tool in options["tools"]] == ["submit"]
+
+
+TURKISH_ISSUE = Issue(number=3, title="Kargo ücreti yanlış", body="100.00 olunca alınmamalı")
+
+
+def test_english_explanations_of_a_turkish_issue_are_sent_back_once(crew):
+    turkish = findings(why_it_is_a_bug="Sınır yanlış", trigger_scenarios=["Toplam tam 100 ise, ş"])
+    agents, model = crew(READ, findings(), turkish)
+    found = agents.investigate(TURKISH_ISSUE).value
+    assert found.diagnosis.why_it_is_a_bug == "Sınır yanlış"
+    assert "not in Turkish" in model.requests[-1][1][-1]["content"]
+
+    english = patch("> 10_000", ">= 10_000")
+    agents, model = crew(english, english)  # Still useful, so the second one is accepted.
+    assert agents.write_patch(TURKISH_ISSUE, FOUND, PLAN, CoderMemory()).value.edits
+    assert len(model.requests) == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "turkish"),
+    [
+        ("Sepet toplamı yanlış", True),
+        ("bu repo ne yapar", True),
+        ("var x is undefined in cart.js", False),
+        ("Der Preis ist falsch für Kunden", False),
+        ("Shipping is charged at 100.00", False),
+    ],
+)
+def test_language_of_an_issue(text, turkish):
+    assert Explanations(text).turkish is turkish
+
+
+def test_foreign_words_in_an_explanation_are_sent_back():
+    language = Explanations("Shipping is wrong")
+    with pytest.raises(Rejected, match="Korean"):
+        language.check("A 최소 change")
+    language.check("A 최소 change")  # Only once.

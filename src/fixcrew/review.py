@@ -1,6 +1,7 @@
 """Review the changed lines of a pull request and suggest fixes that a person can accept."""
 
 import re
+import textwrap
 from collections.abc import Callable
 from typing import Annotated, Any
 
@@ -8,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from fixcrew.agents import UNTRUSTED
 from fixcrew.index import RepoIndex
+from fixcrew.language import Explanations
 from fixcrew.llm import ModelClient
 from fixcrew.loop import Rejected, Toolbox, run_loop
 from fixcrew.models import Text
@@ -75,11 +77,21 @@ def number_lines(patch: str) -> tuple[str, list[set[int]]]:
     return "\n".join(shown), hunks
 
 
+def keep_indentation(suggestion: str, numbered: str, start_line: int) -> str:
+    """Models often leave out the indentation, and accepting that would break Python code."""
+    line = re.search(rf"^ *{start_line} [+ ]([ \t]+)\S", numbered, re.M)
+    if not line or not suggestion.strip() or suggestion.lstrip("\n")[0] in " \t":
+        return suggestion
+    return textwrap.indent(suggestion, line[1])
+
+
 def review_changes(
     index: RepoIndex, client: ModelClient, title: str, body: str, files: list[dict[str, Any]]
 ) -> tuple[list[Finding], str]:
     parts, hunks, left_out = [], {}, []
+    shown = {}
     size = 0
+    language = Explanations(f"{title} {body}")
     for file in files:
         name = file["filename"]
         patch = file.get("patch")  # GitHub leaves it out for binary and very large files.
@@ -87,10 +99,12 @@ def review_changes(
             left_out.append(name)
             continue
         text, hunks[name] = number_lines(patch)
+        shown[name] = text
         size += len(patch)
         parts.append(f"### {name} ({file['status']})\n{text}")
     if not parts:
-        return [], "There are no readable changes."
+        none = "Okunabilen bir değişiklik yok." if language.turkish else "No readable changes."
+        return [], none
 
     def check(review: Review) -> None:
         for item in review.findings:
@@ -102,20 +116,26 @@ def review_changes(
                     f"{item.path}:{item.start_line}-{item.line} is not inside one block of this "
                     "diff. Use the numbers at the start of the lines."
                 )
+        problems = " ".join(f"{item.problem} {item.situation}" for item in review.findings)
+        language.check(review.summary, problems)
 
     result = run_loop(
         client,
         "detective",
         REVIEW_PROMPT,
         f"<pull_request>\n{title}\n\n{body[:6000]}\n</pull_request>\n\nDiff:\n"
-        + "\n\n".join(parts),
+        + "\n\n".join(parts)
+        + language.reminder,
         Review,
         Toolbox(index, client).tools(),
         check=check,
         max_steps=15,
         max_seconds=480,
     )
+    for item in result.value.findings:
+        item.suggestion = keep_indentation(item.suggestion, shown[item.path], item.start_line)
     summary = result.value.summary
     if left_out:
-        summary += "\n\nNot reviewed: " + ", ".join(f"`{name}`" for name in left_out[:20])
+        label = "İncelenmeyen dosyalar" if language.turkish else "Not reviewed"
+        summary += f"\n\n{label}: " + ", ".join(f"`{name}`" for name in left_out[:20])
     return result.value.findings, summary

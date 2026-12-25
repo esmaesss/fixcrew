@@ -6,10 +6,6 @@ on:
   issue_comment:
     types: [created]
 
-  # Safe here: only the target branch is checked out, and code of the pull request never runs.
-  pull_request_target:
-    types: [labeled]
-
 permissions: {}
 
 jobs:
@@ -32,8 +28,9 @@ jobs:
           nvidia-api-key: ${{ secrets.NVIDIA_API_KEY }}
           gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
 
+  # Only the default branch is checked out. Code of the pull request is read, but never runs.
   review:
-    if: github.event_name == 'pull_request_target' && github.event.label.name == 'ai-review'
+    if: github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/review')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

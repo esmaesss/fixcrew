@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from fixcrew.config import Settings
 from fixcrew.index import RepoIndex
+from fixcrew.language import Explanations
 from fixcrew.llm import ModelClient
 from fixcrew.loop import Rejected, Toolbox, run_loop
 from fixcrew.models import (
@@ -138,6 +139,10 @@ def _issue_text(issue: Issue) -> str:
     return f"<issue number={issue.number}>\n{issue.title}\n\n{issue.body[:12_000]}\n</issue>"
 
 
+def _explanations(issue: Issue) -> Explanations:
+    return Explanations(f"{issue.title} {issue.body}")
+
+
 def _diagnosis_text(investigation: Investigation) -> str:
     parts = [f"Diagnosis notes: {investigation.notes}"]
     if investigation.diagnosis:
@@ -230,8 +235,13 @@ class ModelAgents:
         question = f"{issue.title}\n{issue.body[:1500]}"
         passages = box.search_meaning(question)[:14_000]
         hints = lint_hints(self.index, sorted(box.seen))
+        language = _explanations(issue)
 
         def check(found: Findings) -> None:
+            check_facts(found)
+            language.check(found.why_it_is_a_bug or found.notes, " ".join(found.trigger_scenarios))
+
+        def check_facts(found: Findings) -> None:
             if not found.proof_test_code.strip():
                 return
             if not (found.why_it_is_a_bug and found.trigger_scenarios and found.evidence):
@@ -260,7 +270,8 @@ class ModelAgents:
             f"{_issue_text(issue)}\n\nThe proof test must be {self.runner.advice}.\n\n"
             f"Project map:\n{box.project_map()[:7000]}\n\n"
             f"Passages that may help:\n{passages}"
-            + (f"\n\nLinter hints, not proof:\n{hints}" if hints else ""),
+            + (f"\n\nLinter hints, not proof:\n{hints}" if hints else "")
+            + language.reminder,
             Findings,
             box.tools(),
             check=check,
@@ -308,7 +319,8 @@ class ModelAgents:
             PLANNER_PROMPT,
             f"{_issue_text(issue)}\n\n{_diagnosis_text(investigation)}\n\nLimits: at most "
             f"{settings.max_files} files and {settings.max_changed_lines} changed lines, including "
-            f"the proof test.\n\nCode:\n{'\n\n'.join(code)[:60_000]}{_memory_text(memory)}",
+            f"the proof test.\n\nCode:\n{'\n\n'.join(code)[:60_000]}{_memory_text(memory)}"
+            + _explanations(issue).reminder,
             Plan,
             check=check,
         )
@@ -324,6 +336,7 @@ class ModelAgents:
         edits: list[FileEdit] = []
 
         proof = investigation.proof_test
+        language = _explanations(issue)
 
         def check(answer: CoderAnswer) -> None:
             # The crew checks all rules again. Saying it here does not cost an attempt.
@@ -337,6 +350,7 @@ class ModelAgents:
                 before = self.index.reader.text(edit.path) if known else ""
                 if problem := syntax_problem(edit.path, edit.new_text or "", before):
                     raise Rejected(problem)
+            language.check(answer.reasoning, " ".join(answer.pros + answer.cons))
 
         result = run_loop(
             self.client,
@@ -344,7 +358,7 @@ class ModelAgents:
             CODER_PROMPT + (TESTS_ALLOWED if self.may_edit_tests else ""),
             f"{_issue_text(issue)}\n\n{_diagnosis_text(investigation)}\n\nPlan:\n"
             f"{plan.model_dump_json(indent=1)}\n\nFiles (line numbers are not part of the text):\n"
-            f"{code[:60_000]}{_memory_text(memory)}",
+            f"{code[:60_000]}{_memory_text(memory)}{language.reminder}",
             CoderAnswer,
             box.tools(),
             check=check,
@@ -378,7 +392,8 @@ class ModelAgents:
             CRITIC_PROMPT,
             f"{_issue_text(issue)}\n\n{_diagnosis_text(investigation)}\n\n"
             f"Change:\n{'\n\n'.join(parts)[:80_000]}\n\nTest result from the sandbox: "
-            f"{'passed' if tests.passed else 'failed'}\n{tests.details[-3000:]}",
+            f"{'passed' if tests.passed else 'failed'}\n{tests.details[-3000:]}"
+            + _explanations(issue).reminder,
             Verdict,
         )
         self._remember("critic", result.models)
