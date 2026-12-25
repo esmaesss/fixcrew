@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-25 · Durum: K-60 dışında K-01 ile K-71 arası Esma tarafından onaylandı; K-60 modeller denendikten sonra kesinleşecek
+Tarih: 2026-12-25 · Durum: K-60 dışında K-01 ile K-90 arası Esma tarafından onaylandı; K-60 modeller denendikten sonra kesinleşecek
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -14,7 +14,7 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-04 | Düzeltmeyi başlatma | Yalnızca issue'ya `ai-fix` etiketi konunca. |
 | K-05 | Düzeltme yetkisi | Yalnızca repoya yazma yetkisi olanlar. Soru sorma yetkisi için: K-24. |
 | K-06 | İnsan onayı | PR'da. Plan onayı ayarla açılabilir. |
-| K-07 | PR yorumuyla düzeltme | v2'de. |
+| K-07 | PR yorumuyla düzeltme | v2'de. Ayrıntılar: K-72 ile K-86. |
 | K-08 | Ekip | Dedektif, Planlayıcı, Kodcu, Testçi, Eleştirmen. |
 | K-09 | Yönetim | LangGraph ile sabit akış ve kurallı geri dönüşler. |
 | K-10 | Deneme sayısı | Varsayılan 3; kullanıcı sınırsıza kadar artırabilir. |
@@ -108,3 +108,27 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-69 | Test aracı | `test_runner` ayarı `auto`, `pytest`, `jest` veya `vitest` olur. `auto`, Python projesinde pytest'i, yoksa `package.json` içindeki aracı seçer. | K-18. İki dilli repolarda kullanıcı seçebilsin diye. |
 | K-70 | PR inceleme tetiği | İncelemeyi, yazma yetkili birinin PR'a yazdığı `/review` yorumu başlatır. `ai-review` etiketi kaldırıldı. | GitHub herkese açık repolarda `pull_request_target` olayını varsayılan olarak engelliyor. Yorum olayı, kullanıcının güvenlik ayarını gevşetmeden ve fork PR'larında da çalışır. |
 | K-71 | Açıklama dili | Türkçe issue'da açıklamalar Türkçe istenir. İngilizce gelirse bir kez geri çevrilir; yine İngilizce gelirse kabul edilir. | İlk gerçek denemede Türkçe issue'ya İngilizce açıklama geldi. Doğru bir düzeltme yalnızca dili yüzünden kaybolmasın. |
+
+## PR yorumuyla düzeltme ve sağlamlık (K-72 ile K-90 arası 2026-12-25'te onaylandı, henüz kodlanmadı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-72 | `/fix` ile başlatma | Yazma yetkili birinin PR'a yazdığı `/fix <istek>` yorumu başlatır. Issue'da `/fix` yazılırsa `ai-fix` etiketi önerilir. | Her yorum kota harcamasın; K-04 korunsun. |
+| K-73 | Hangi PR'lar | Repodaki bütün açık PR'lar. Fork'tan gelenler hariç. | Eldeki GitHub izni fork'a yazamaz. |
+| K-74 | Test şartı | Davranış değişiyorsa önce başarısız olan bir test şarttır. Davranış aynı kalıyorsa mevcut testlerin geçmesi yeter. Türü Dedektif seçip yazar; emin değilse "değişiyor" sayar. | Ad değiştirmek gibi isteklerin başarısız testi olamaz. |
+| K-75 | Test yazılamazsa | Davranış değişikliği kanıtlanamazsa commit atılmaz, neyin eksik olduğu yazılır. | K-26 ile aynı. |
+| K-76 | Kayıt | Her `/fix` dala tek ve yeni bir commit ekler, geçmiş değiştirilmez. Dal bu arada değiştiyse üzerine yazılmaz, çalışma durur. Aynı PR'daki istekler sırayla işlenir. | Kimsenin işi kaybolmasın, geri alma kolay olsun. |
+| K-77 | Çalışmayan durumlar | Kapalı PR, önceden bozuk testler, `.github/` ve gizli dosyalar için commit atılmaz; nedeni ve ne yapılacağı yazılır. | K-15, K-16. |
+| K-78 | Mevcut testler | İzin ayrı komutla verilir: `/fix-tests <istek>`. Yalnızca o çalışmada geçerlidir, değişen testler listelenir. | İzni model değil insan versin (K-17). |
+| K-79 | Sınırlar | 5 dosya ve 200 satır sınırı her `/fix` için ayrı sayılır. `/fix`, `ai-fix` ile aynı günlük haktan düşer. | Büyük PR'larda da çalışsın, kota korunsun. |
+| K-80 | Satır yorumları | İlk sürüm satır yorumlarını okur ama `/fix` genel yorumdan başlar. Satır altından başlatma, gerçek GitHub'da denendikten sonra eklenir. | `pull_request_target` sürprizi tekrarlanmasın. |
+| K-81 | Diğer workflow'lar | FixCrew'un commit'i repodaki diğer workflow'ları başlatmaz; sonuç yorumu bunu söyler. Ek anahtar istenmez. | GitHub kuralı. İleride GitHub App ile çözülebilir. |
+| K-82 | `main` ile çakışma | Çalışma durur ve çakışmanın nedeni anlatılır. Çözüm üretilebiliyorsa "Çözüm üreteyim mi?" diye sorulur. Kullanıcı kabul ederse ajanlar çözer. | Kullanıcı çakışmayı elle çözmekle uğraşmasın (Esma'nın kararı). |
+| K-83 | Onaydan sonra değişiklik | Çalışır. Sonuç yorumu neyin nasıl değiştiğini kısaca gösterir ve GitHub'daki değişen satırlara giden bir bağlantı verir. | İnceleyen kişi yalnızca yeni kısma tek tıkla baksın (Esma'nın kararı). |
+| K-84 | Belirsiz istek | Tahmin edilmez. Somut seçenekli tek bir soru sorulur, cevapta önceki konuşma hatırlanır. | Kullanıcı ayrıntılı yazmamış olabilir. |
+| K-85 | Hesap içeren değişiklik | Test sınır değerlerini de dener: sıfır, eksi sayı, tam sınır, hemen altı ve üstü. | Hesap hataları çoğu zaman sınırda çıkar. |
+| K-86 | Yazılımcı dili | Önce terim sözlüğü ve yaklaşık 50 örnek mesajla ölçüm. Yalnızca bu yetmezse fine-tune. | Kısaltmalar, resmî ve günlük dil, eksik yazılmış istekler anlaşılsın. |
+| K-87 | Büyük repolar | Birkaç büyük açık kaynak repoda denenir, sonuç kötü çıksa da README'ye yazılır. | Yalnızca küçük repolarda ölçüldü. |
+| K-88 | Sıra | 1. Sağlamlık: kurulum yardımı (`fixcrew init`, `fixcrew doctor`), `/ask` ile açılan issue, model sırası, indeksin GitHub'da saklanması, bilinen yanlış cevap, yarıda kesilen çalışma. 2. `/fix`. 3. Yazılımcı dili. 4. Büyük repolar. | Yeni özellik sağlam temele eklensin. |
+| K-89 | "Bitti" ölçütü | Her durumun testi vardır; her hata mesajı kullanıcının ne yapacağını söyler; gerçek GitHub'da denenmiştir; bilinen eksikler README'dedir. | Model yanılabilir, sistem kullanıcıyı yarı yolda bırakmaz. |
+| K-90 | Ürün yönü | FixCrew yalnızca komut beklemez, sıradaki mantıklı adımı da önerir. Kullanıcı kabul etmeden bir şey yapmaz. Düğmelerle kullanılabilen, GitHub'ı kolaylaştıran bir araç olur; uzun vadeli hedef GitHub eklentisidir. | Esma'nın hedefi. |
