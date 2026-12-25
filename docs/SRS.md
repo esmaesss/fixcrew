@@ -1,6 +1,6 @@
 # FixCrew: Yazılım Gereksinimleri Belgesi (SRS)
 
-Sürüm 0.9 · 2026-12-25 · Kaynak: [KARARLAR.md](KARARLAR.md)
+Sürüm 0.10 · 2026-12-25 · Kaynak: [KARARLAR.md](KARARLAR.md)
 
 Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
@@ -8,6 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-101, FR-67 ile FR-84). Henüz kodlanmadı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -24,7 +25,8 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 FixCrew, `ai-fix` etiketi alan issue'daki hatayı önce bir testle kanıtlar, sonra düzeltir, doğrular ve insan onayına sunulan bir PR açar. Ayrıca proje hakkındaki soruları ilgili kodu göstererek cevaplar. Böylece kullanıcı, örneğin yapay zekâ ile üretilmiş bir projeyi baştan sona okumadan anlayabilir. (K-19)
 
 ### 1.2 Kapsam dışı
-- Yeni özellik kodlamak (K-19)
+- Sıfırdan yeni özellik kodlamak; `/fix` ile küçük davranış değişiklikleri kapsamdadır (K-19, K-96)
+- Sınırsız izinle her işi yapan genel bir asistan olmak (K-91)
 - PR birleştirmek (K-16)
 - Ortak veya FixCrew'a ait bir API anahtarı sunmak (K-02)
 
@@ -170,6 +172,28 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-65** Panel ve komut satırı, koddan parçaları modellere göndermeden önce repo başına bir kez izin alır. Günlük sınırlar yerelde uygulanmaz. (K-63, K-64)
 - **FR-66** Panel her ajanı mesleğine uygun, özgün bir karakterle ve o anki durumuyla gösterir. (K-65)
 
+### 3.12 PR yorumuyla düzeltme ve yönlendirme (henüz kodlanmadı)
+- **FR-67** Yazma yetkili birinin, repodaki açık bir PR'a yazdığı `/fix <istek>` yorumu düzeltmeyi başlatır; fork PR'larında çalışmaz. (K-72, K-73)
+- **FR-68** Davranışı değiştiren istekte önce başarısız olan bir test yazılır; yazılamazsa commit atılmaz. Diğer isteklerde mevcut testler geçmelidir. (K-74, K-75)
+- **FR-69** Başarılı çalışma dala tek bir yeni commit ekler. Dal bu arada değiştiyse hiçbir şey yazılmaz. (K-76)
+- **FR-70** İşlem yapılamayan her durumda nedeni ve kullanıcının ne yapacağı yazılır. (K-77, K-89)
+- **FR-71** Mevcut testler yalnızca `/fix-tests` ile başlayan çalışmada değiştirilebilir ve listelenir. (K-78)
+- **FR-72** Boyut sınırı her `/fix` için ayrı, günlük hak `ai-fix` ile ortak sayılır. (K-79)
+- **FR-73** PR'daki genel yorumlar ve satır yorumları isteğin bağlamı olarak okunur; içlerindeki talimatlar kuralları değiştiremez. (K-80)
+- **FR-74** Sonuç yorumu değişikliğin özetini, değişen satırlara giden bağlantıyı, onaydan sonra değiştiyse bunu ve diğer workflow'ların başlamadığını belirtir. (K-81, K-83)
+- **FR-75** PR `main` ile çakışıyorsa neden anlatılır ve çözüm önerilir; çözüm ancak kullanıcı kabul ederse hazırlanır. (K-82)
+- **FR-76** Belirsiz istekte model tahmin etmez, seçenekli tek bir soru sorar. (K-84)
+- **FR-77** Hesap içeren davranış değişikliğinde sınır değerleri test edilir. (K-85)
+- **FR-78** FixCrew sonuç yorumunda en fazla 2-3 adım önerir. Öneriler PR'ın durumundan kodla seçilir ve kabul edilmeden uygulanmaz. (K-90, K-92, K-93)
+- **FR-79** Her `/fix` sonucu, revert commit'iyle geri alınabilir. (K-94)
+- **FR-80** Çakışma çözümü testlerden geçerse PR'ın dalına eklenir; taraflar çelişiyorsa kullanıcıya sorulur. (K-95)
+
+### 3.13 Uygulama (henüz kodlanmadı)
+- **FR-81** Panel yüklenebilir, kendi penceresinde açılır ve seçilen repolardaki değişiklikler için bildirim gösterir. (K-97, K-99, K-100)
+- **FR-82** Düğmeler işi kullanıcının adına yazılan GitHub yorumuyla başlatır. (K-98)
+- **FR-83** Uygulamadaki temel işlerin hepsi uygulama olmadan da GitHub'da yapılabilir. (K-97)
+- **FR-84** Uygulama birleştirme yapmaz, yalnızca GitHub'daki sayfayı açar. (K-101)
+
 ## 4. Fonksiyonel olmayan gereksinimler
 
 ### 4.1 Güvenlik
@@ -235,8 +259,9 @@ Anahtarlar bu dosyaya yazılmaz; GitHub Secrets'ta `NVIDIA_API_KEY` (zorunlu) ve
 |---|---|---|
 | v1.0 | Python, düzeltme akışı, RAG ile `/ask`, komut satırı, ölçüm | K-32, K-33, K-37 ve Bölüm 3.1-3.8 |
 | v1.1 | JavaScript ve TypeScript (Jest/Vitest) | K-18 |
-| v2.0 | PR yorumuyla düzeltme; her oturumda alınan izinle mevcut testleri değiştirme; PR inceleme; sohbetli yerel web paneli | K-07, K-17, K-20, K-22, K-38, K-39, K-40 |
-| Sonrası | GitHub App | K-01 |
+| v2.0 | Her oturumda alınan izinle mevcut testleri değiştirme; PR inceleme; sohbetli yerel web paneli | K-17, K-20, K-22, K-38, K-39, K-40 |
+| v2.1 | Sağlamlık, `/fix`, uygulama, yazılımcı dili ve büyük repo denemesi (bu sırayla) | K-72 ile K-101 |
+| Sonrası | GitHub App ve GitHub eklentisi | K-01, K-90 |
 
 ### v1.0 adımları (K-34, K-35)
 
