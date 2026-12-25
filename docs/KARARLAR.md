@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-25 · Durum: K-60 dışında K-01 ile K-90 arası Esma tarafından onaylandı; K-60 modeller denendikten sonra kesinleşecek
+Tarih: 2026-12-25 · Durum: K-60 dışında K-01 ile K-101 arası Esma tarafından onaylandı; K-60 modeller denendikten sonra kesinleşecek
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -109,7 +109,7 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-70 | PR inceleme tetiği | İncelemeyi, yazma yetkili birinin PR'a yazdığı `/review` yorumu başlatır. `ai-review` etiketi kaldırıldı. | GitHub herkese açık repolarda `pull_request_target` olayını varsayılan olarak engelliyor. Yorum olayı, kullanıcının güvenlik ayarını gevşetmeden ve fork PR'larında da çalışır. |
 | K-71 | Açıklama dili | Türkçe issue'da açıklamalar Türkçe istenir. İngilizce gelirse bir kez geri çevrilir; yine İngilizce gelirse kabul edilir. | İlk gerçek denemede Türkçe issue'ya İngilizce açıklama geldi. Doğru bir düzeltme yalnızca dili yüzünden kaybolmasın. |
 
-## PR yorumuyla düzeltme ve sağlamlık (K-72 ile K-90 arası 2026-12-25'te onaylandı, henüz kodlanmadı)
+## PR yorumuyla düzeltme ve sağlamlık (K-72 ile K-101 arası 2026-12-25'te onaylandı, henüz kodlanmadı)
 
 | No | Konu | Karar | Neden |
 |---|---|---|---|
@@ -129,6 +129,17 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-85 | Hesap içeren değişiklik | Test sınır değerlerini de dener: sıfır, eksi sayı, tam sınır, hemen altı ve üstü. | Hesap hataları çoğu zaman sınırda çıkar. |
 | K-86 | Yazılımcı dili | Önce terim sözlüğü ve yaklaşık 50 örnek mesajla ölçüm. Yalnızca bu yetmezse fine-tune. | Kısaltmalar, resmî ve günlük dil, eksik yazılmış istekler anlaşılsın. |
 | K-87 | Büyük repolar | Birkaç büyük açık kaynak repoda denenir, sonuç kötü çıksa da README'ye yazılır. | Yalnızca küçük repolarda ölçüldü. |
-| K-88 | Sıra | 1. Sağlamlık: kurulum yardımı (`fixcrew init`, `fixcrew doctor`), `/ask` ile açılan issue, model sırası, indeksin GitHub'da saklanması, bilinen yanlış cevap, yarıda kesilen çalışma. 2. `/fix`. 3. Yazılımcı dili. 4. Büyük repolar. | Yeni özellik sağlam temele eklensin. |
+| K-88 | Sıra | 1. Sağlamlık: kurulum yardımı (`fixcrew init`, `fixcrew doctor`), `/ask` ile açılan issue, model sırası, indeksin GitHub'da saklanması, bilinen yanlış cevap, yarıda kesilen çalışma. 2. `/fix`. 3. Uygulama (K-97). 4. Yazılımcı dili. 5. Büyük repolar. | Yeni özellik sağlam temele eklensin. |
 | K-89 | "Bitti" ölçütü | Her durumun testi vardır; her hata mesajı kullanıcının ne yapacağını söyler; gerçek GitHub'da denenmiştir; bilinen eksikler README'dedir. | Model yanılabilir, sistem kullanıcıyı yarı yolda bırakmaz. |
 | K-90 | Ürün yönü | FixCrew yalnızca komut beklemez, sıradaki mantıklı adımı da önerir. Kullanıcı kabul etmeden bir şey yapmaz. Düğmelerle kullanılabilen, GitHub'ı kolaylaştıran bir araç olur; uzun vadeli hedef GitHub eklentisidir. | Esma'nın hedefi. |
+| K-91 | Konum | FixCrew "bütün izinleri al, her şeyi yap" türü genel bir asistan değildir. GitHub'da çok vakit geçiren kişinin sık yaptığı işlerde (kod düzeltme, PR açma, inceleme) yanında çalışan bir ekiptir. Kullanıcı projesini ve hatalarını başka modellere kopyalayıp baştan anlatmak zorunda kalmaz. | Daha derli toplu, güvenli ve kolay çalışma (Esma'nın tanımı). |
+| K-92 | Sıradaki adım | Yalnızca bir işlemden sonra büyük olasılıkla yapılacak adım önerilir (ör. push'tan sonra PR), sonuç başına en fazla 2-3 öneri. Öneriyi PR'ın gerçek durumuna bakan kod seçer. Kod tamamlayıcı gibi: önerir, kullanıcı kabul etmeden yapmaz. | Durup dururken öneri rahatsız eder. |
+| K-93 | GitHub'daki kutular | FixCrew'un yorumlarındaki ☐ kutusu, önerilen işi başlatır; yalnızca yazma yetkili kullanabilir. Önce deneme reposunda doğrulanır, çalışmazsa kısa komutlar kullanılır. | Uygulaması olmayanlar da tek tıkla kullanabilsin. |
+| K-94 | Geri alma | Her `/fix` sonucunda değişikliği revert commit'iyle geri alma seçeneği bulunur. | Terminal gerekmesin, geçmiş silinmesin. |
+| K-95 | Çakışma çözümü | Testlerden geçen çözüm yalnızca PR'ın dalına yeni commit olarak eklenir. İki taraf birbiriyle çelişiyorsa seçimi kullanıcı yapar. | `main`'e dokunulmasın, kimsenin niyeti tahmin edilmesin. |
+| K-96 | `/fix` kapsamı | PR'ın konusuyla ilgili küçük davranış değişikliklerini de yapar (5 dosya, 200 satır). Sıfırdan büyük özellik kapsam dışıdır. Benzer hataları başka yerde aramak isteğe bağlı, düşük önceliklidir. | Büyük özelliğin doğruluğunu kanıtlamak çok daha zor. |
+| K-97 | Uygulama | Mevcut panel üzerine adım adım: önce tarayıcıdan yüklenebilir panel, sonra kurulum dosyası, en son GitHub App. GitHub'da ve web'de temel işlerin hepsi yapılabilir; uygulama bunların üzerine kolaylık ekleyen ekstradır. | Uygulamayı indirmeyen de eksik kalmasın. |
+| K-98 | Düğmeler | Uygulamadaki düğme GitHub'a kullanıcının adına yorum yazar, işi oradaki ekip yapar. | Yetki ve güvenlik kontrolleri tek yerde kalsın. |
+| K-99 | İzleme ve gizlilik | Yalnızca kullanıcının seçtiği repolar izlenir; commit, dal, issue ve PR durumuna bakılır. Tuş vuruşları ve başka programlar izlenmez. | Güven. |
+| K-100 | Bildirimler | Aynı konu için tek bildirim; "Sonra" ve "Bunu bir daha gösterme" seçenekleri vardır. | Rahatsız etmesin. |
+| K-101 | Son tıklama | Birleştirme düğmesi yalnızca GitHub'daki birleştirme sayfasını açar. | Son karar her zaman kullanıcıda (K-16). |
