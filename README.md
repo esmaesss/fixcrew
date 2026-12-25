@@ -88,8 +88,18 @@ Fixing works for Python (pytest) and for JavaScript and TypeScript (Jest or Vite
 per person. Set `ask_permission: write` to change that. Private repos are off until you set
 `allow_private: true`. All settings are in the [requirements](docs/SRS.md), section 5.
 
-> First runs on real GitHub, 2026-12-25: `/ask` answered in 20 s and `ai-fix` opened a correct pull
-> request in 4 minutes. `/review` is only tested against a simulated GitHub so far.
+### First runs on real GitHub
+
+Done on 2026-12-25 in [fixcrew-deneme](https://github.com/esmaesss/fixcrew-deneme), a small shop with
+planted bugs. One run each, so this shows that it works, not how often.
+
+| Action | Result | Time* |
+|---|---|---|
+| `/ask` | [Right answer](https://github.com/esmaesss/fixcrew-deneme/issues/1) with a link to the line | 20 s |
+| `ai-fix` | [Correct pull request](https://github.com/esmaesss/fixcrew-deneme/pull/3) with a test that proves the bug, first attempt | 4 min |
+| `/review` | [Found the planted bug](https://github.com/esmaesss/fixcrew-deneme/pull/4) and suggested the right line | 3 min |
+
+\* Without the installation, which takes about 20 seconds.
 
 ## Safety
 

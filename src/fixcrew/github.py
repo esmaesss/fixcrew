@@ -609,7 +609,7 @@ class ActionRun:
             failed = t("İnceleme tamamlanamadı", "The review could not be finished")
             self.github.edit_comment(status, f"{mark}**{failed}**: {safe(str(error))}")
             return f"Stopped: {type(error).__name__}"
-        count = t(f"{len(findings)} bulgu", f"{len(findings)} findings")
+        count = t(f"{len(findings)} bulgu", f"{len(findings)} finding{'s' * (len(findings) != 1)}")
         note = t(
             "Kod çalıştırılmadı, yalnızca okundu. Önerileri uygulamak sana kalmış.",
             "The code was read, not run. Applying a suggestion is up to you.",

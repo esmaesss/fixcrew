@@ -69,6 +69,7 @@ def test_findings_become_suggestions_and_never_an_approval(review):
     model = FakeModel(("submit", answer))
     done, server = review(model)
     assert done == "Reviewed: 1 findings"
+    assert "PR review: 1 finding\n" in server.comments[0]["body"]
     (sent,) = server.sent("/pulls/7/reviews")
     assert sent["event"] == "COMMENT" and sent["commit_id"] == "head1"
     (comment,) = sent["comments"]
