@@ -78,7 +78,7 @@ def _proof_problems(repo: Path, proof: FileEdit, settings: Settings) -> list[str
 
 
 def _patch_problems(
-    repo: Path, patch: Patch, proof: FileEdit | None, settings: Settings
+    repo: Path, patch: Patch, proof: FileEdit | None, settings: Settings, may_edit_tests: bool
 ) -> list[str]:
     try:
         changes = describe_edits(repo, patch.edits)
@@ -90,7 +90,7 @@ def _patch_problems(
             changes += describe_edits(repo, [proof])  # New tests count towards the size limits.
     except PatchError as error:
         return [str(error)]
-    return check_patch(changes, settings)
+    return check_patch(changes, settings, may_edit_tests=may_edit_tests)
 
 
 def run_crew(
@@ -101,6 +101,8 @@ def run_crew(
     settings: Settings,
     *,
     approved: ApprovedPlan | None = None,
+    may_edit_tests: bool = False,
+    on_start: Callable[[str], None] = lambda agent: None,
     on_step: Callable[[Step], None] = lambda step: None,
     clock: Callable[[], float] = time.monotonic,
 ) -> CrewState:
@@ -163,7 +165,9 @@ def run_crew(
         reply = agents.write_patch(
             state["issue"], state["investigation"], state["plan"], memory(state)
         )
-        problems = _patch_problems(repo, reply.value, state["investigation"].proof_test, settings)
+        problems = _patch_problems(
+            repo, reply.value, state["investigation"].proof_test, settings, may_edit_tests
+        )
         result = f"attempt {attempt}: " + ("blocked by the rules" if problems else "patch ready")
         return {
             "patch": reply.value,
@@ -202,6 +206,7 @@ def run_crew(
 
         def run(state: CrewState) -> dict[str, Any]:
             since = clock()
+            on_start(node.__name__)
             try:
                 return node(state)
             except ServiceError as error:

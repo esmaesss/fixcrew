@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head><title>Corner Shop</title><link rel="stylesheet" href="/static/style.css"></head>
+  <body>
+    <nav><a href="/">Shop</a> <a href="/dashboard">Dashboard</a></nav>
+    <ul id="products">
+      {% for product in products %}
+      <li>
+        {{ product.name }}
+        <button class="add" onclick="addToCart({{ product.id }})">Add to cart</button>
+      </li>
+      {% endfor %}
+    </ul>
+    <button id="checkout" onclick="checkout()">Place order</button>
+    <script src="/static/shop.js"></script>
+  </body>
+</html>

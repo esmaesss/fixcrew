@@ -7,10 +7,7 @@ from pathlib import PurePosixPath
 from fixcrew.config import CONFIG_FILE, Settings
 from fixcrew.models import FileChange
 
-ALWAYS_PROTECTED = (
-    ".github/",
-    ".git/",
-    CONFIG_FILE,
+SECRET_FILES = (
     ".env",
     ".env.*",
     "*.pem",
@@ -20,6 +17,7 @@ ALWAYS_PROTECTED = (
     "id_rsa*",
     "id_ed25519*",
 )
+ALWAYS_PROTECTED = (".github/", ".git/", CONFIG_FILE, *SECRET_FILES)
 
 # These can switch tests off, so even adding a new one is not allowed.
 TEST_CONFIG_FILES = {
@@ -29,7 +27,18 @@ TEST_CONFIG_FILES = {
     "pyproject.toml",
     "tox.ini",
     "setup.cfg",
+    "package.json",
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
 }
+TEST_CONFIG_PATTERNS = (
+    "jest.config.*",
+    "jest.setup.*",
+    "vitest.*",
+    "vite.config.*",
+    "babel.config.*",
+)
 
 
 def is_unsafe_path(path: str) -> bool:
@@ -41,7 +50,7 @@ def is_unsafe_path(path: str) -> bool:
     )
 
 
-def _matches(path: str, patterns: Iterable[str]) -> bool:
+def matches(path: str, patterns: Iterable[str]) -> bool:
     """`dir/` matches a folder, `*.key` a file name anywhere, `a/*.py` a full path."""
     path = path.lower()
     name = PurePosixPath(path).name
@@ -59,15 +68,21 @@ def is_test_file(path: str) -> bool:
     parts = PurePosixPath(path.lower()).parts
     name = parts[-1]
     return (
-        any(part in ("test", "tests") for part in parts[:-1])
+        any(part in ("test", "tests", "__tests__") for part in parts[:-1])
         or name.startswith("test_")
         or name.endswith("_test.py")
         or name in ("test.py", "tests.py")
+        or matches(name, ("*.test.*", "*.spec.*"))
     )
 
 
-def check_patch(changes: Sequence[FileChange], settings: Settings) -> list[str]:
-    """Return every rule the patch breaks. An empty list means it may be applied."""
+def check_patch(
+    changes: Sequence[FileChange], settings: Settings, *, may_edit_tests: bool = False
+) -> list[str]:
+    """Return every rule the patch breaks. An empty list means it may be applied.
+
+    `may_edit_tests` is a permission that a person gives for one run. It is not a setting.
+    """
     if not changes:
         return ["The patch does not change any file"]
 
@@ -83,10 +98,12 @@ def check_patch(changes: Sequence[FileChange], settings: Settings) -> list[str]:
         for path in filter(None, (change.path, change.old_path)):
             if is_unsafe_path(path):
                 problems.append(f"{path}: unsafe path")
-            elif _matches(path, protected):
+            elif matches(path, protected):
                 problems.append(f"{path}: protected file")
-            elif PurePosixPath(path.lower()).name in TEST_CONFIG_FILES:
+            elif PurePosixPath(path.lower()).name in TEST_CONFIG_FILES or matches(
+                path, TEST_CONFIG_PATTERNS
+            ):
                 problems.append(f"{path}: test settings cannot be changed")
-            elif change.status != "added" and is_test_file(path):
+            elif change.status != "added" and is_test_file(path) and not may_edit_tests:
                 problems.append(f"{path}: existing tests cannot be changed")
     return problems

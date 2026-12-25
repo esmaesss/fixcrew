@@ -1,0 +1,363 @@
+[
+ {
+  "bug": "binary-search",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 8659,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def find(values, wanted):\n    low, high = 0, len(values) - 1\n    while low <= high:\n        middle = (low + high) // 2\n        if values[middle] == wanted:\n            return middle\n        if values[middle] < wanted:\n            low = middle + 1\n        else:\n            high = middle - 1\n    return -1\n"
+   }
+  ],
+  "seconds": 36
+ },
+ {
+  "bug": "cache-key",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 8316,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "RATES = {'EUR': 2, 'GBP': 3}\n_cache = {}\n\n\ndef convert(amount, currency):\n    key = (amount, currency)\n    if key not in _cache:\n        _cache[key] = amount * RATES[currency]\n    return _cache[key]\n"
+   }
+  ],
+  "seconds": 22
+ },
+ {
+  "bug": "csv-quotes",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 12149,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "import csv\nimport io\n\ndef read_rows(text):\n    rows = []\n    reader = csv.reader(io.StringIO(text))\n    for row in reader:\n        rows.append(row)\n    return rows\n"
+   }
+  ],
+  "seconds": 32
+ },
+ {
+  "bug": "float-money",
+  "mode": "single",
+  "claimed": true,
+  "solved": false,
+  "tokens": 7021,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "from decimal import Decimal, ROUND_HALF_UP\n\ndef total(prices):\n    total_sum = sum(Decimal(p) for p in prices)\n    return str(total_sum.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))\n"
+   }
+  ],
+  "hidden_test": "The proof test does not pass yet\n============================= test session starts ==============================\nplatform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0\nrootdir: /work\ncollected 1 item\n\ntests/test_hidden.py F                                                   [100%]\n\n=================================== FAILURES ===================================\n_________________________________ test_hidden __________________________________\ntests/test_hidden.py:7: in test_hidden\n    assert total([]) == '0.00'\n           ^^^^^^^^^\napp.py:5: in total\n    return str(total_sum.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))\n               ^^^^^^^^^^^^^^^^^^\nE   AttributeError: 'int' object has no attribute 'quantize'\n---------------------- generated xml file: /report/report ----------------------\n=========================== short test summary info ============================\nFAILED tests/test_hidden.py::test_hidden - AttributeError: 'int' object has n...\n============================== 1 failed in 0.03s ===============================\n",
+  "seconds": 26
+ },
+ {
+  "bug": "generator-twice",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 10000,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def average(numbers):\n    numbers = list(numbers)\n    total = sum(numbers)\n    count = len(numbers)\n    return total / count\n"
+   }
+  ],
+  "seconds": 44
+ },
+ {
+  "bug": "late-binding",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 10060,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def make_handlers(names):\n    handlers = []\n    for name in names:\n        handlers.append(lambda name=name: f'clicked {name}')\n    return handlers\n"
+   }
+  ],
+  "seconds": 26
+ },
+ {
+  "bug": "leap-year",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 8682,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]\n\n\ndef is_leap(year):\n    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)\n\n\ndef days_in_month(year, month):\n    if month == 2 and is_leap(year):\n        return 29\n    return DAYS[month - 1]\n"
+   }
+  ],
+  "seconds": 27
+ },
+ {
+  "bug": "off-by-one-day",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 5258,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def conflicts(first, second):\n    return first[0] < second[1] and second[0] < first[1]\n"
+   }
+  ],
+  "seconds": 22
+ },
+ {
+  "bug": "pagination",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 8424,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def page_count(items, per_page):\n    return (items + per_page - 1) // per_page\n\n\ndef page(values, number, per_page=10):\n    start = (number - 1) * per_page\n    return values[start:start + per_page]\n"
+   }
+  ],
+  "seconds": 30
+ },
+ {
+  "bug": "path-escape",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 7105,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "from pathlib import Path\n\n\ndef read_upload(folder, name):\n    folder_path = Path(folder).resolve()\n    path = (folder_path / name).resolve()\n    if folder_path not in path.parents:\n        raise PermissionError(\"File is outside the upload folder\")\n    return path.read_text()\n"
+   }
+  ],
+  "seconds": 29
+ },
+ {
+  "bug": "recursion-cycle",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 6660,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def size(folders, name, visited=None):\n    if visited is None:\n        visited = set()\n    if name in visited:\n        return 0\n    visited.add(name)\n    folder = folders[name]\n    return folder['size'] + sum(size(folders, child, visited) for child in folder['children'])\n"
+   }
+  ],
+  "seconds": 24
+ },
+ {
+  "bug": "remove-while-looping",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 6711,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def cleanup(sessions, now):\n    return [session for session in sessions if session['expires'] > now]\n"
+   }
+  ],
+  "seconds": 28
+ },
+ {
+  "bug": "rollback",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 9088,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def transfer(accounts, source, target, amount):\n    if accounts[source] < amount:\n        raise ValueError('not enough money')\n    if target not in accounts:\n        raise KeyError(target)\n    accounts[source] -= amount\n    accounts[target] += amount\n"
+   }
+  ],
+  "seconds": 34
+ },
+ {
+  "bug": "shallow-copy",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 10071,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "from copy import deepcopy\n\ndef with_debug(config):\n    result = deepcopy(config)\n    result['log']['debug'] = True\n    return result\n"
+   }
+  ],
+  "seconds": 41
+ },
+ {
+  "bug": "shared-default",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 6853,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "class Note:\n    def __init__(self, text, tags=None):\n        self.text = text\n        self.tags = tags if tags is not None else []\n\n    def tag(self, name):\n        if name not in self.tags:\n            self.tags.append(name)\n"
+   }
+  ],
+  "seconds": 26
+ },
+ {
+  "bug": "sort-numbers",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 8430,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def newest(versions):\n    def version_key(v):\n        return tuple(int(part) for part in v.split('.'))\n    return max(versions, key=version_key)\n"
+   }
+  ],
+  "seconds": 27
+ },
+ {
+  "bug": "sql-injection",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 9913,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "def find_user(db, name):\n    return db.execute(\"SELECT id FROM users WHERE name = ?\", (name,)).fetchall()\n"
+   }
+  ],
+  "seconds": 26
+ },
+ {
+  "bug": "swallowed-zero",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 6885,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "DEFAULT = 10\n\n\ndef price(amount, discount=None):\n    percent = discount if discount is not None else DEFAULT\n    return amount * (100 - percent) / 100\n"
+   }
+  ],
+  "seconds": 27
+ },
+ {
+  "bug": "two-files",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 8879,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "from store import Store\n\nstore = Store()\n\n\ndef register(mail, password):\n    store.save(mail.lower(), password)\n\n\ndef login(mail, password):\n    return store.load(mail.lower()) == password\n"
+   }
+  ],
+  "seconds": 31
+ },
+ {
+  "bug": "unicode",
+  "mode": "single",
+  "claimed": true,
+  "solved": true,
+  "tokens": 6946,
+  "attempts": 1,
+  "models": [
+   "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ],
+  "patch": [
+   {
+    "path": "app.py",
+    "new_text": "import re\n\n_TURKISH_MAP = {\n    '\u0130': 'i', '\u0131': 'i',\n    '\u015e': 's', '\u015f': 's',\n    '\u00c7': 'c', '\u00e7': 'c',\n    '\u011e': 'g', '\u011f': 'g',\n    '\u00dc': 'u', '\u00fc': 'u',\n    '\u00d6': 'o', '\u00f6': 'o',\n}\n\n\ndef slug(title):\n    text = ''.join(_TURKISH_MAP.get(ch, ch) for ch in title)\n    text = re.sub(r'[^a-z0-9]+', '-', text.lower())\n    return text.strip('-')\n"
+   }
+  ],
+  "seconds": 27
+ }
+]
