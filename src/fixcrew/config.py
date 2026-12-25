@@ -47,8 +47,16 @@ def load_settings(repo_root: Path) -> Settings:
     if not path.exists():
         return Settings()
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as error:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise ConfigError(f"Cannot read {CONFIG_FILE}: {error}") from error
+    return parse_settings(text)
+
+
+def parse_settings(text: str) -> Settings:
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as error:
         raise ConfigError(f"Cannot read {CONFIG_FILE}: {error}") from error
     if data is None:
         return Settings()

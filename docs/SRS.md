@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-101, FR-67 ile FR-84). Henüz kodlanmadı |
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-107, FR-67 ile FR-86). Yalnızca `init` ve `doctor` kodlandı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -187,6 +187,9 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-78** FixCrew sonuç yorumunda en fazla 2-3 adım önerir. Öneriler PR'ın durumundan kodla seçilir ve kabul edilmeden uygulanmaz. (K-90, K-92, K-93)
 - **FR-79** Her `/fix` sonucu, revert commit'iyle geri alınabilir. (K-94)
 - **FR-80** Çakışma çözümü testlerden geçerse PR'ın dalına eklenir; taraflar çelişiyorsa kullanıcıya sorulur. (K-95)
+
+- **FR-85** `fixcrew doctor` kurulumu yalnızca okuyarak denetler; her sorun için çözüm yazar. (K-102)
+- **FR-86** `fixcrew init` yapacaklarını gösterip onay alır, dosyaları PR ile ekler, yeniden çalıştırılabilir. Yetkinin yetmediği adımları repo yöneticisi için listeler. (K-102, K-106)
 
 ### 3.13 Uygulama (henüz kodlanmadı)
 - **FR-81** Panel yüklenebilir, kendi penceresinde açılır ve seçilen repolardaki değişiklikler için bildirim gösterir. (K-97, K-99, K-100)

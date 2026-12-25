@@ -1,6 +1,9 @@
 """The `fixcrew` command."""
 
 import argparse
+import getpass
+import locale
+import os
 import sys
 import tempfile
 from collections.abc import Sequence
@@ -98,6 +101,84 @@ def fix(workspace: "Workspace", title: str, body: str) -> int:
     return 0 if run.outcome != "report" else 2
 
 
+class Terminal:
+    """The questions of `fixcrew init`."""
+
+    def __init__(self, turkish: bool) -> None:
+        self.choice = "[e/H]" if turkish else "[y/N]"
+
+    def say(self, text: str = "") -> None:
+        print(text, flush=True)
+
+    def agree(self, question: str) -> bool:
+        return input(f"{question} {self.choice} ").strip().lower() in ("y", "yes", "e", "evet")
+
+    def secret(self, question: str) -> str:
+        return getpass.getpass(question)
+
+
+def speaks_turkish(chosen: str | None) -> bool:
+    """`--lang` first, then the language of this computer."""
+    names = [chosen, *(os.environ.get(name) for name in ("LC_ALL", "LC_MESSAGES", "LANG"))]
+    # On Windows the variables are usually missing.
+    name = next(filter(None, names), None) or locale.getlocale()[0] or ""
+    return name.lower().startswith(("tr", "turkish"))
+
+
+def set_up(command: str, folder: Path, lang: str | None) -> int:
+    from fixcrew.doctor import examine, inspect, report
+    from fixcrew.gh import Gh, GhError, NotReady, find_github_repo
+    from fixcrew.installer import Installer, Stopped
+    from fixcrew.language import Texts
+    from fixcrew.llm import KEY_NAMES, load_keys
+
+    t = Texts(speaks_turkish(lang))
+    repo = find_github_repo(folder)
+    if not repo:
+        text = t(
+            "Bu klasör bir GitHub reposuna bağlı değil. Reponun klasöründe çalıştır ya da "
+            "`--repo <klasör>` yaz.",
+            "This folder is not connected to a GitHub repo. Run this in the folder of the repo, "
+            "or add `--repo <folder>`.",
+        )
+        print(text, file=sys.stderr)
+        return 1
+    try:
+        if command == "doctor":
+            checks = examine(inspect(Gh(repo)), folder, t)
+            print(f"{repo}\n\n{report(checks, t)}")
+            return int(any(check.status == "problem" for check in checks))
+        if not sys.stdin.isatty():
+            text = t("Bu komut soru sorar, bir terminalde çalıştır.", "Run this in a terminal.")
+            print(text, file=sys.stderr)
+            return 1
+        keys = {KEY_NAMES[provider]: key for provider, key in load_keys().items()}
+        installer = Installer(Gh(repo), folder, t, Terminal(t.turkish), local_keys=keys)
+        installer.run()
+        return int(bool(installer.left))
+    except NotReady:
+        text = t(
+            "GitHub'a bağlanamadım. `gh` programını kur (https://cli.github.com), sonra "
+            "`gh auth login` ile giriş yap.",
+            "I could not connect to GitHub. Install `gh` (https://cli.github.com), then log in "
+            "with `gh auth login`.",
+        )
+    except GhError as error:
+        text = t(
+            f"{repo} reposuna ulaşılamadı: {error}\nRepo adını, erişimini ve interneti kontrol et.",
+            f"Could not reach {repo}: {error}\nCheck its name, your access and your connection.",
+        )
+    except Stopped as error:
+        text = str(error)
+    except (KeyboardInterrupt, EOFError):
+        text = t(
+            "\nDurduruldu. Yeniden çalıştırırsan kaldığı yerden sürer.",
+            "\nStopped. Run it again to continue where you left off.",
+        )
+    print(text, file=sys.stderr)
+    return 1
+
+
 def _run_with_workspace(args: argparse.Namespace) -> int:
     from fixcrew.local import NotAllowed, Workspace
     from fixcrew.ports import ServiceError
@@ -123,6 +204,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     config = commands.add_parser("config", help="check .fixcrew.yml and show the settings in use")
     config.add_argument("--repo", type=Path, default=Path("."), help="path of the repo")
+    for name, text in (
+        ("init", "set up FixCrew in a GitHub repo, step by step"),
+        ("doctor", "check the setup of a GitHub repo, without changing anything"),
+    ):
+        setup = commands.add_parser(name, help=text)
+        setup.add_argument("--repo", type=Path, default=Path("."), help="folder of the repo")
+        setup.add_argument("--lang", choices=["tr", "en"], help="language of the messages")
     commands.add_parser("demo", help="show the workflow with scripted agents, without AI")
     test = commands.add_parser("test", help="run the repo's tests in the Docker sandbox")
     test.add_argument("--repo", type=Path, default=Path("."), help="path of the repo")
@@ -150,6 +238,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.repo.is_dir():
         print(f"Error: {args.repo} is not a folder", file=sys.stderr)
         return 1
+    if args.command in ("init", "doctor"):
+        return set_up(args.command, args.repo, args.lang)
     if args.command == "test":
         return run_repo_tests(args.repo)
     try:

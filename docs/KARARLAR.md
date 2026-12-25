@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-25 · Durum: K-60 dışında K-01 ile K-101 arası Esma tarafından onaylandı; K-60 modeller denendikten sonra kesinleşecek
+Tarih: 2026-12-25 · Durum: K-60 dışında K-01 ile K-107 arası Esma tarafından onaylandı; K-60 modeller denendikten sonra kesinleşecek
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -143,3 +143,14 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-99 | İzleme ve gizlilik | Yalnızca kullanıcının seçtiği repolar izlenir; commit, dal, issue ve PR durumuna bakılır. Tuş vuruşları ve başka programlar izlenmez. | Güven. |
 | K-100 | Bildirimler | Aynı konu için tek bildirim; "Sonra" ve "Bunu bir daha gösterme" seçenekleri vardır. | Rahatsız etmesin. |
 | K-101 | Son tıklama | Birleştirme düğmesi yalnızca GitHub'daki birleştirme sayfasını açar. | Son karar her zaman kullanıcıda (K-16). |
+
+## Kolay kurulum (K-102 ile K-107 arası 2026-12-25'te onaylandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-102 | Dosya ekleme | `fixcrew init` dosyaları `main`'e doğrudan değil, PR ile ekler. `fixcrew doctor` hiçbir şeyi değiştirmez. | Son tıklama kullanıcıda. |
+| K-103 | Kurulumsuz ekleme | GitHub'ı dosya adı ve içeriği dolu açan bir bağlantı. Önce denenecek, henüz yapılmadı. | Bilgisayara kurmak istemeyenler için. |
+| K-104 | PyPI | FixCrew PyPI'da yayımlanacak; en sona bırakılabilir, henüz yapılmadı. | `pipx install fixcrew` yetsin. |
+| K-105 | Sürüm | Kullanıcılar `fixcrew@v1` kullanacak. Yalnızca gerçek GitHub'da denenen sürüm `v1` olur, henüz yapılmadı. | `main`'deki bir hata herkesi aynı anda bozmasın. |
+| K-106 | Anahtarlar | Ekranda görünmez, dosyaya ve kayda yazılmaz, önce küçük bir istekle denenir. Var olan anahtarın üzerine yazılmaz. | Güvenlik. |
+| K-107 | Dil | Bilgisayarın dili Türkçeyse Türkçe, değilse İngilizce; `--lang` ile seçilebilir. | Bazı sistemler dilini bildirmiyor. |

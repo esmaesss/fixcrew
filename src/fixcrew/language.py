@@ -53,3 +53,13 @@ class Explanations:
                 "The explanations are not in Turkish. Send the same answer again with every "
                 "explanation in Turkish. Do not change the code."
             )
+
+
+class Texts:
+    """Pick the Turkish or the English version of a text."""
+
+    def __init__(self, turkish: bool) -> None:
+        self.turkish = turkish
+
+    def __call__(self, turkish: str, english: str) -> str:
+        return turkish if self.turkish else english

@@ -73,9 +73,24 @@ Fixing works for Python (pytest) and for JavaScript and TypeScript (Jest or Vite
 
 ## Use it on GitHub
 
+Install [gh](https://cli.github.com) and log in with `gh auth login`. Then, in the folder of your repo:
+
+```bash
+fixcrew init      # shows what is missing, asks, and opens a pull request with the workflow file
+fixcrew doctor    # only checks, and says how to solve each problem
+```
+
+`init` changes nothing without a yes, tests your keys before it saves them as GitHub secrets, and can
+be run again at any time. Add `--lang tr` for Turkish.
+
+<details><summary>Set it up by hand</summary>
+
 1. Add the secrets `NVIDIA_API_KEY` and `GEMINI_API_KEY` to your repo.
 2. Copy [examples/workflow/fixcrew.yml](examples/workflow/fixcrew.yml) to `.github/workflows/`.
 3. Under Settings > Actions > General, allow GitHub Actions to create pull requests.
+4. Create the label `ai-fix`.
+
+</details>
 
 | Action | Who | Result |
 |---|---|---|
