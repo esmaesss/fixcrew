@@ -8,7 +8,7 @@ import pytest
 from fixcrew.config import Settings
 from fixcrew.crew import run_crew
 from fixcrew.demo import DEMO_ISSUE, FIXED_CODE, PROOF_TEST, DemoAgents, create_demo_repo
-from fixcrew.models import FileEdit
+from fixcrew.models import Comparison, FileEdit
 from fixcrew.ports import ServiceError
 from fixcrew.runners import install_python as install_commands
 from fixcrew.runners import parse_junit as parse_report
@@ -161,6 +161,28 @@ def test_endless_and_memory_hungry_code_is_stopped(docker, tmp_path):
         assert "did not finish" in box.run_tests(PROOF, [loop]).details
         hungry = FileEdit(path="src/stats.py", new_text="x = b'x' * 2_000_000_000\n")
         assert not box.run_tests(PROOF, [hungry]).passed
+
+
+@pytest.mark.docker
+def test_compare_finds_what_a_fix_broke(sandbox):
+    code = (
+        "from src.stats import average\n\n\n"
+        "def test_two():\n    assert average([2, 4]) == 3\n\n\n"
+        "def test_tuple():\n    assert average((1, 3)) == 2\n\n\n"
+        "def test_never_worked():\n    assert average([]) == 0\n"
+    )
+    test = FileEdit(path="tests/test_issue_1_2.py", new_text=code)
+    assert sandbox.compare(test, [FIX]).model_dump(exclude={"details"}) == {"kept": 2, "broken": []}
+    lists_only = FIX.model_copy(
+        update={"new_text": FIXED_CODE.replace("sum(numbers)", "sum([] + numbers)")}
+    )
+    compared = sandbox.compare(test, [lists_only])
+    assert compared.kept == 1 and "test_tuple" in compared.broken[0]
+    assert "TypeError" in compared.details
+    crash = FileEdit(path="src/stats.py", new_text="import nothing_like_this\n")
+    assert len(sandbox.compare(test, [crash]).broken) == 2
+    unusable = test.model_copy(update={"new_text": "def ("})
+    assert sandbox.compare(unusable, [FIX]) == Comparison()
 
 
 @pytest.mark.docker

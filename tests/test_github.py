@@ -106,6 +106,7 @@ def test_fix_opens_a_pull_request_and_explains_it(act, server, repo):  # noqa: F
     (pull,) = server.sent("/pulls")
     assert pull["body"].startswith("Fixes #7") and not pull["draft"] and pull["base"] == "main"
     assert "Why is it a bug?" in pull["body"] and "other/model" in pull["body"]
+    assert "2 extra tests by the Critic" in pull["body"]
     (tree,) = server.sent("/git/trees")
     assert [entry["path"] for entry in tree["tree"]] == ["shop/cart.py", "tests/test_issue_1.py"]
     assert ("DELETE", "/issues/7/labels/ai-fix", None) in server.calls

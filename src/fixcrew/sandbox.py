@@ -20,7 +20,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Self
 
-from fixcrew.models import CheckResult, FileEdit
+from fixcrew.models import CheckResult, Comparison, FileEdit
 from fixcrew.patching import describe_edits
 from fixcrew.ports import ServiceError
 from fixcrew.rules import SECRET_FILES, matches
@@ -277,3 +277,12 @@ class DockerSandbox:
                 details=f"{len(broken)} tests that used to pass are broken:\n{names}\n{output}",
             )
         return CheckResult(passed=True, details=output)
+
+    def compare(self, test: FileEdit, edits: list[FileEdit]) -> Comparison:
+        before, _ = self._test([test], only=test.path)
+        worked = [name for name, result in (before or {}).items() if result == "passed"]
+        if not worked:
+            return Comparison()  # The test itself is wrong, so it says nothing about the change.
+        after, output = self._test([*edits, test], only=test.path)
+        broken = [name for name in worked if (after or {}).get(name) != "passed"]
+        return Comparison(kept=len(worked) - len(broken), broken=broken, details=output)

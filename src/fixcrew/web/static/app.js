@@ -48,7 +48,7 @@ function stepText(result) {
   const known = {
     "bug proven": "hata kanıtlandı", "bug not proven": "hata kanıtlanamadı", "plan ready": "plan hazır",
     "new plan ready": "yeni plan hazır", "tests passed": "testler geçti", "tests failed": "testler geçmedi",
-    approved: "onayladı", rejected: "geri gönderdi", "service unavailable": "servise ulaşılamadı",
+    approved: "onayladı", rejected: "geri gönderdi", "old behaviour is broken": "eskiden çalışan bir şey bozulmuş, geri gönderdi", "service unavailable": "servise ulaşılamadı",
     "patch ready": "düzeltme yazıldı", "blocked by the rules": "kurallar engelledi",
   };
   const attempt = result.match(/^attempt (\d+): (.*)$/);

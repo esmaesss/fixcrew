@@ -8,7 +8,6 @@ import pytest
 from fixcrew.demo import DemoSandbox
 from fixcrew.local import ConsentNeeded, NotAllowed, Workspace
 from fixcrew.models import (
-    CheckResult,
     CodeRef,
     Diagnosis,
     FileEdit,
@@ -16,6 +15,7 @@ from fixcrew.models import (
     Investigation,
     Patch,
     Plan,
+    Review,
 )
 from fixcrew.ports import Reply, ServiceError
 
@@ -64,7 +64,8 @@ class ShopAgents:
         )
 
     def review(self, issue, investigation, edits, tests):
-        return Reply(CheckResult(passed=True), 10)
+        test = FileEdit(path="tests/test_new_2.py", new_text="def test_two(): ...\n")
+        return Reply(Review(passed=True, old_behaviour_test=test), 10)
 
 
 def git(repo, *arguments):

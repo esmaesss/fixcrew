@@ -6,11 +6,13 @@ from typing import Protocol
 from fixcrew.models import (
     CheckResult,
     CoderMemory,
+    Comparison,
     FileEdit,
     Investigation,
     Issue,
     Patch,
     Plan,
+    Review,
 )
 
 
@@ -45,7 +47,7 @@ class Agents(Protocol):
         investigation: Investigation,
         edits: list[FileEdit],
         tests: CheckResult,
-    ) -> Reply[CheckResult]:
+    ) -> Reply[Review]:
         """Judge the edits. The Coder's explanation is withheld so it cannot persuade."""
         ...
 
@@ -59,4 +61,8 @@ class Sandbox(Protocol):
 
     def run_tests(self, proof_test: FileEdit | None, edits: list[FileEdit]) -> CheckResult:
         """Pass if the proof test passes and no test that used to pass is broken."""
+        ...
+
+    def compare(self, test: FileEdit, edits: list[FileEdit]) -> Comparison:
+        """Run a new test file on the unchanged and on the changed code."""
         ...

@@ -102,6 +102,20 @@ class CheckResult(BaseModel):
     details: str = ""
 
 
+class Review(CheckResult):
+    """The Critic's verdict, and a test of behaviour that worked before the change."""
+
+    old_behaviour_test: FileEdit | None = None
+
+
+class Comparison(BaseModel):
+    """The same tests on the code before and after a change."""
+
+    kept: int = 0  # Passed before and still pass.
+    broken: list[str] = []  # Passed before and do not pass any more.
+    details: str = ""
+
+
 class FailedAttempt(BaseModel):
     """A patch that did not work and why."""
 

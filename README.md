@@ -11,7 +11,7 @@ hands it to a human. A Guide answers questions about the repo and shows the line
 | <img src="src/fixcrew/web/static/crew/planner.svg" width="70" alt=""> | **Planner** | Plans the smallest change that removes the cause |
 | <img src="src/fixcrew/web/static/crew/coder.svg" width="70" alt=""> | **Coder** | Writes the fix, within limits that are checked by code |
 | <img src="src/fixcrew/web/static/crew/tester.svg" width="70" alt=""> | **Tester** | Not an AI: runs the tests in Docker without network access |
-| <img src="src/fixcrew/web/static/crew/critic.svg" width="70" alt=""> | **Critic** | Reviews the fix without seeing the Coder's arguments |
+| <img src="src/fixcrew/web/static/crew/critic.svg" width="70" alt=""> | **Critic** | Reviews the fix without seeing the Coder's arguments, and writes tests of what worked before. They run on the old and the new code |
 | <img src="src/fixcrew/web/static/crew/guide.svg" width="70" alt=""> | **Guide** | Answers questions about the code |
 
 ```mermaid
@@ -137,6 +137,7 @@ counts as solved only if it passes a hidden test that the agents never see.
 
 | | Solved | Wrongly called solved | Tokens per bug | Time per bug |
 |---|---:|---:|---:|---:|
+| The crew with the check of old behaviour, 2026-12-26 | 19 of 20 | 0 | 18,500 | 107 s |
 | The crew, 2026-12-26 | 19 of 20 | 1 | 15,600 | 86 s |
 | The crew, 2026-12-24 | 20 of 20 | 0 | 18,000 | 80 s |
 | One agent, one attempt, 2026-12-24 | 19 of 20 | 1 | 8,300 | 29 s |
@@ -146,8 +147,12 @@ Read this with care:
 - The first full run of the crew solved **16 of 20**, with one wrong fix. Three failures came from the
   form in which the Coder had to answer. That form was then changed and the same 20 bugs were run
   again, so 20 of 20 is not a result on unseen bugs.
-- The wrong fix of 2026-12-26 repaired the reported bug, but an empty price list, which worked before,
-  now crashes. The proof test, the existing test and the Critic all missed it.
+- The wrong fix of 2026-12-26 repaired the reported bug, but broke an empty price list. That is why the
+  Critic now also writes tests of what worked before. On saved fixes this check stopped both bad ones,
+  which have the same mistake, and none of the 38 good ones. It was built after seeing that mistake,
+  so this does not show how well it finds others.
+- In the newest run the crew gave up on one bug after three attempts. It solved the same bug in five of
+  five repeats, so results differ from run to run.
 - A difference of one bug is too small to show that the crew is better than one agent. These bugs are
   too easy for that. The crew costs about twice as many tokens and takes almost three times as long.
 - The bugs were written for this project. A run on SWE-bench has not been done yet.

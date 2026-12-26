@@ -4,19 +4,23 @@ from fixcrew.cli import main
 from fixcrew.config import Settings
 from fixcrew.crew import ApprovedPlan, run_crew
 from fixcrew.demo import BUGGY_CODE, DEMO_ISSUE, DemoAgents, create_demo_repo
-from fixcrew.models import CheckResult, FileEdit, Investigation
+from fixcrew.models import CheckResult, Comparison, FileEdit, Investigation, Review
 from fixcrew.ports import Reply, ServiceError
 
-OK = CheckResult(passed=True)
-FAILED = CheckResult(passed=False, details="boom\nlong output")
+OK = Review(passed=True)
+FAILED = Review(passed=False, details="boom\nlong output")
+OLD_TEST = FileEdit(path="tests/test_issue_1_2.py", new_text="def test_one(): ...\n")
 
 
 class FakeCrew(DemoAgents):
     """Agents and sandbox in one. Succeeds at once; the last scripted verdict repeats."""
 
-    def __init__(self, tests=(OK,), reviews=(OK,), edits=(), proof=OK, down=None, **found):
+    def __init__(
+        self, tests=(OK,), reviews=(OK,), edits=(), proof=OK, down=None, compared=(), **found
+    ):
         self.tests, self.reviews, self.edits = list(tests), list(reviews), list(edits)
         self.proof, self.down, self.found = proof, down, found
+        self.compared = list(compared)
         self.calls, self.memories, self.plan_memories, self.reviewed = [], [], [], []
 
     def _call(self, name):
@@ -59,6 +63,10 @@ class FakeCrew(DemoAgents):
     def run_tests(self, proof_test, edits):
         self._call("tester")
         return self._next(self.tests)
+
+    def compare(self, test, edits):
+        self._call("compare")
+        return self._next(self.compared)
 
 
 @pytest.fixture
@@ -108,6 +116,28 @@ def test_critic_never_sees_the_coders_explanation(run):
     run(crew)
     assert "Return early for an empty list" not in repr(crew.reviewed)
     assert "Small change" not in repr(crew.reviewed)
+
+
+def test_a_fix_that_breaks_old_behaviour_goes_back_to_the_coder(run):
+    approved = Review(passed=True, old_behaviour_test=OLD_TEST)
+    broken = Comparison(kept=1, broken=["test_one"], details="TypeError")
+    crew = FakeCrew(reviews=[approved], compared=[broken, Comparison(kept=3)])
+    result = run(crew)
+    assert (result["outcome"], result["attempts"], result["kept"]) == ("pull_request", 2, 3)
+    told = crew.memories[1].last
+    assert told.source == "review"
+    assert all(part in told.details for part in ("test_one", "TypeError", OLD_TEST.new_text))
+
+    crew = FakeCrew(reviews=[approved], compared=[broken])
+    assert run(crew)["outcome"] == "report"  # An approval alone is not enough.
+
+
+def test_nothing_is_compared_after_a_rejection_and_failures_are_reported(run):
+    crew = FakeCrew(reviews=[FAILED.model_copy(update={"old_behaviour_test": OLD_TEST}), OK])
+    assert run(crew)["outcome"] == "pull_request" and "compare" not in crew.calls
+    approved = Review(passed=True, old_behaviour_test=OLD_TEST)
+    result = run(FakeCrew(reviews=[approved], down="compare"))
+    assert result["outcome"] == "report" and "no answer" in result["reason"]
 
 
 @pytest.mark.parametrize("script", [{"tests": [FAILED]}, {"reviews": [FAILED]}])
