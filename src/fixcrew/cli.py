@@ -147,7 +147,7 @@ def set_up(command: str, folder: Path, lang: str | None) -> int:
         if command == "doctor":
             checks = examine(inspect(Gh(repo)), folder, t)
             print(f"{repo}\n\n{report(checks, t)}")
-            return int(any(check.status == "problem" for check in checks))
+            return int(any(check.status in ("problem", "waiting") for check in checks))
         if not sys.stdin.isatty():
             text = t("Bu komut soru sorar, bir terminalde çalıştır.", "Run this in a terminal.")
             print(text, file=sys.stderr)

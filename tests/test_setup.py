@@ -234,6 +234,20 @@ def test_doctor_finds_a_file_in_the_wrong_folder(check):
     assert WRONG_PLACE in text and item.status == "problem"
 
 
+def test_doctor_waits_for_the_setup_to_be_merged(check):
+    gh = FakeGh().ready()
+    text = gh.files.pop(WORKFLOW_PATH)
+    gh.branches["fixcrew/setup-1"] = {WORKFLOW_PATH: text}
+    head = {"ref": "fixcrew/setup-1", "repo": {"full_name": "me/shop"}}
+    gh.pulls = [{"html_url": "https://pull/1", "head": head}]
+    found, text = check(gh)
+    ((_, item),) = found.items()
+    assert item.status == "waiting" and "https://pull/1" in item.solution
+    assert "after you merge" in text and "missing" not in text
+    head["repo"] = {"full_name": "stranger/shop"}
+    assert next(iter(check(gh)[0].values())).status == "problem"
+
+
 def test_doctor_accepts_another_file_name(check):
     gh = FakeGh().ready()
     gh.files[".github/workflows/bot.yaml"] = gh.files.pop(WORKFLOW_PATH)
@@ -312,7 +326,9 @@ def test_init_does_everything_and_can_be_repeated(init):
     assert KEY not in console.text and "merge it" in console.text
 
     gh.changes.clear()
-    assert init(gh, FakeConsole())[0] == url and not gh.changes  # The same request again.
+    console = FakeConsole()
+    assert init(gh, console)[0] == url and not gh.changes  # The same request again.
+    assert "Go on?" not in console.text and "merge it" in console.text
 
     gh.files = files
     console = FakeConsole()

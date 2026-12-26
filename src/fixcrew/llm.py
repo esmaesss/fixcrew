@@ -21,24 +21,24 @@ BASE_URLS = {
 KEY_NAMES = {"nvidia": "NVIDIA_API_KEY", "gemini": "GEMINI_API_KEY"}
 
 # A model is written as "provider/model name". The first one that answers is used.
-KIMI = "nvidia/moonshotai/kimi-k3.1-pro"
 GLM = "nvidia/z-ai/glm-5.3-flash"
-MINIMAX = "nvidia/minimaxai/minimax-m3.1-flash"
 NEMOTRON = "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
-INKLING = "nvidia/thinkingmachines/inkling-2-small"
 HYDROGEN = "gemini/gemini-4-hydrogen"
 FLASH = "gemini/gemini-3.5-flash"
 FLASH_LITE = "gemini/gemini-3.5-flash-lite"
 # Free Gemini 4 Hydrogen allows 20 requests a day. It is kept for the Planner and the Critic, who
-# need one request each, and is the last choice for agents that need many.
+# need one request each, and comes late for agents that need many.
 MODEL_CHAINS: dict[str, tuple[str, ...]] = {
-    "detective": (KIMI, FLASH, MINIMAX, NEMOTRON, INKLING, HYDROGEN),
-    "planner": (HYDROGEN, FLASH, GLM, MINIMAX, NEMOTRON, INKLING),
-    "coder": (KIMI, FLASH, MINIMAX, NEMOTRON, INKLING, HYDROGEN),
-    "critic": (HYDROGEN, FLASH, GLM, MINIMAX, NEMOTRON, INKLING),
-    "chat": (GLM, FLASH_LITE, NEMOTRON, HYDROGEN),
-    "expert": (KIMI, FLASH, MINIMAX, NEMOTRON, INKLING, HYDROGEN),
+    "detective": (FLASH, NEMOTRON, HYDROGEN, GLM),
+    "planner": (HYDROGEN, FLASH, NEMOTRON, GLM),
+    "coder": (FLASH, NEMOTRON, HYDROGEN, GLM),
+    "critic": (HYDROGEN, FLASH, NEMOTRON, GLM),
+    "chat": (FLASH_LITE, NEMOTRON, HYDROGEN, GLM),
+    "expert": (FLASH, NEMOTRON, HYDROGEN, GLM),
 }
+# Seconds until the first words. GLM answered 11 of 14 times, after 3 to 5 minutes. As the last
+# choice that is better than no answer, but with the normal limit it would never get the chance.
+SLOW_MODELS = {GLM: 330}
 EMBEDDING_CHAIN = ("nvidia/nvidia/nemotron-3.5-embed-8b", "gemini/gemini-embedding-2")
 
 MAX_RETRIES = 4
@@ -104,17 +104,20 @@ class _GiveUp(Exception):
     """This model cannot answer this request, so try the next one."""
 
 
+# Gemini refuses tool calls without its signature. Google documents this value for calls that
+# another model made: https://ai.google.dev/gemini-api/docs/thought-signatures
+UNSIGNED = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+
+
 def _portable(messages: list[dict], provider: str) -> list[dict]:
-    """Drop Gemini's private fields when another provider continues the conversation."""
-    if provider == "gemini":
-        return messages
+    """Let one provider continue a conversation that another one started."""
     result = []
     for message in messages:
-        if message.get("tool_calls"):
-            calls = [
-                {key: call[key] for key in ("id", "type", "function")}
-                for call in message["tool_calls"]
-            ]
+        if calls := message.get("tool_calls"):
+            if provider != "gemini":  # Others do not know Gemini's private fields.
+                calls = [{key: call[key] for key in ("id", "type", "function")} for call in calls]
+            elif not any(call.get("extra_content") for call in calls):
+                calls = [{**calls[0], "extra_content": UNSIGNED}, *calls[1:]]
             message = {**message, "tool_calls": calls}
         result.append(message)
     return result
@@ -209,8 +212,8 @@ class ModelClient:
             except ServiceError:
                 pass  # The failure is now recorded in `health`.
 
-        # Gemini has a small daily quota, so only the slow provider is checked.
-        names = {name for chain in self.chains.values() for name in chain}
+        # Gemini has a small daily quota, so only the other provider is checked.
+        names = {name for chain in self.chains.values() for name in chain} - SLOW_MODELS.keys()
         for name in sorted(names):
             if name.startswith("nvidia/") and "nvidia" in self.keys:
                 threading.Thread(target=probe, args=(name,), daemon=True).start()
@@ -322,13 +325,16 @@ class ModelClient:
         tokens = 0
         finished = False
         started = self.clock()
+        wait = patience or self.first_answer_seconds
+        if slow := SLOW_MODELS.get(f"{provider}/{model}"):
+            wait, seconds = max(wait, slow), seconds + slow
         try:
             with self._http.stream(
                 "POST",
                 f"{BASE_URLS[provider]}/chat/completions",
                 json=body,
                 headers={"Authorization": f"Bearer {self.keys[provider]}"},
-                timeout=httpx.Timeout(20, read=patience or self.first_answer_seconds),
+                timeout=httpx.Timeout(20, read=wait),
             ) as response:
                 self._check(response)
                 for line in response.iter_lines():

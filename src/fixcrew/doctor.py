@@ -21,6 +21,7 @@ from fixcrew.runners import choose_runner
 ACTION = "esmaesss/fixcrew"
 FOLDER = ".github/workflows/"
 WORKFLOW_PATH = f"{FOLDER}fixcrew.yml"
+SETUP_BRANCH = "fixcrew/setup"  # The branches of `fixcrew init` start with this.
 LABELS = {"ai-fix": "1f883d", "ai-fix-approved": "0969da"}
 KEYS = ("NVIDIA_API_KEY", "GEMINI_API_KEY")
 # Fingerprints of the files we published before, to tell "old" from "changed by the user".
@@ -72,6 +73,7 @@ class Facts:
     labels: set[str] = field(default_factory=set)
     secrets: set[str] | None = None
     last_run: dict[str, Any] | None = None
+    setup_pull: str = ""  # An open pull request that adds the right workflow file.
 
     @property
     def url(self) -> str:
@@ -159,6 +161,7 @@ def inspect(gh: Gh) -> Facts:
         "secrets": ask("/actions/secrets?per_page=100"),
         "shared": ask("/actions/organization-secrets?per_page=100"),
         "allowed": lambda: _actions_allowed(gh),
+        "pulls": ask("/pulls?state=open&per_page=100"),
         "runs": lambda: _read_runs(gh, WORKFLOW_PATH),
         **{name: ask(f"/labels/{name}") for name in LABELS},
     }
@@ -194,7 +197,28 @@ def inspect(gh: Gh) -> Facts:
     facts.workflow_state, facts.last_run = found["runs"]
     if _find_workflow(gh, facts):
         facts.workflow_state, facts.last_run = _read_runs(gh, facts.workflow_path)
+    if workflow_kind(facts.workflow) in ("missing", "outdated"):
+        facts.setup_pull = _find_setup_pull(gh, facts, found["pulls"] or [])
     return facts
+
+
+def setup_pulls(gh: Gh, pulls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Those of `fixcrew init`. A fork can use the same branch name, so the repo must match."""
+    return [
+        pull
+        for pull in pulls
+        if pull["head"]["ref"].startswith(SETUP_BRANCH)
+        and (pull["head"]["repo"] or {}).get("full_name") == gh.repo
+    ]
+
+
+def _find_setup_pull(gh: Gh, facts: Facts, pulls: list[dict[str, Any]]) -> str:
+    for pull in setup_pulls(gh, pulls):
+        ref = pull["head"]["ref"]
+        text = _optional(lambda ref=ref: read_file(gh, facts.workflow_path, ref))
+        if workflow_kind(text) == "current":
+            return pull["html_url"]
+    return ""
 
 
 def _read_runs(gh: Gh, path: str) -> tuple[str | None, dict[str, Any] | None]:
@@ -212,7 +236,7 @@ def _read_runs(gh: Gh, path: str) -> tuple[str | None, dict[str, Any] | None]:
 
 @dataclass(frozen=True)
 class Check:
-    status: Literal["ok", "warning", "problem", "unknown"]
+    status: Literal["ok", "waiting", "warning", "problem", "unknown"]
     text: str
     solution: str = ""
 
@@ -254,6 +278,13 @@ def examine(facts: Facts, folder: Path, t: Texts) -> list[Check]:
 def _examine_workflow(facts: Facts, t: Texts, add: Callable[..., None], run_init: str) -> None:
     path = facts.workflow_path
     kind = workflow_kind(facts.workflow)
+    if facts.setup_pull:
+        add(
+            "waiting",
+            t("Kurulum PR'ı hazır, birleştirmeni bekliyor.", "The setup is waiting to be merged."),
+            t("Bak ve birleştir", "Look at it and merge it") + f": {facts.setup_pull}",
+        )
+        return
     if kind == "missing" and not facts.misplaced:
         add("problem", t("Workflow dosyası yok.", "The workflow file is missing."), run_init)
     elif kind == "current":
@@ -396,7 +427,7 @@ def supported_runner(facts: Facts, folder: Path, settings: Settings) -> str:
     return name
 
 
-SIGNS = {"ok": "✅", "warning": "⚠️ ", "problem": "❌", "unknown": "❔"}
+SIGNS = {"ok": "✅", "waiting": "⏳", "warning": "⚠️ ", "problem": "❌", "unknown": "❔"}
 
 
 def report(checks: list[Check], t: Texts) -> str:
@@ -409,6 +440,10 @@ def report(checks: list[Check], t: Texts) -> str:
     lines.append("")
     if problems:
         lines.append(t(f"{problems} sorun var.", f"Problems found: {problems}."))
+    elif any(check.status == "waiting" for check in checks):
+        lines.append(
+            t("PR birleşince FixCrew hazır olacak.", "FixCrew is ready after you merge it.")
+        )
     else:
         lines.append(t("FixCrew kullanıma hazır.", "FixCrew is ready to use."))
     return "\n".join(lines)

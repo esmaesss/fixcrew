@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-107, FR-67 ile FR-86). Yalnızca `init` ve `doctor` kodlandı |
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-108, FR-67 ile FR-86). Yalnızca `init` ve `doctor` kodlandı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -127,7 +127,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 
 ### 3.7 Modeller
 - **FR-33** NVIDIA anahtarı yoksa çalışma açık bir kurulum mesajıyla durur. (K-13)
-- **FR-34** Görevler K-45'teki modellere dağıtılır. Gemini anahtarı yoksa Planlayıcı ve Eleştirmen GLM-5.3-Flash kullanır. (K-45, K-46)
+- **FR-34** Görevler K-60'taki model sırasına göre dağıtılır. Yalnızca NVIDIA anahtarı varken de her görevin bir yedeği vardır. (K-46, K-60)
 - **FR-35** Model adları ayarlanabilir; kod tek bir modele bağlanmaz. Seçim `models` ayarıyla değiştirilir. (K-13, K-67)
 
 ### 3.8 Anlatım, ipuçları ve komut satırı
@@ -158,7 +158,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-58** Var/yok sorularında "yok" cevabı, nerelere ve hangi adlarla bakıldığını gösterir. Arama yetersizse kesin "yok" denmez. (K-52)
 - **FR-59** Kod çalıştırılmadan izlenerek çıkarılan davranış, cevapta "kod okunarak çıkarıldı" diye belirtilir. (K-52)
 
-- **FR-60** Uzman ajan Kimi K3.1 Pro ile, soru başına en fazla 15 adım ve 5 dakika çalışır. Sınırda bulduklarını ve eksik kalanı yazar. (K-54)
+- **FR-60** Uzman ajan soru başına en fazla 15 adım ve 5 dakika çalışır. Sınırda bulduklarını ve eksik kalanı yazar. (K-54)
 - **FR-61** Klasörleri, giriş noktalarını, veritabanını ve ana akışları içeren proje haritası saklanır; kod değişince yalnızca etkilenen kısmı yenilenir. (K-55)
 - **FR-62** Sohbet Python, JavaScript, TypeScript, HTML ve CSS dosyalarını anlamlı parçalara bölerek okur. (K-56)
 - **FR-63** Sohbet ajanlarının yalnızca okuma araçları vardır; anahtarlar modele verilmez, kod çalıştırılmaz. (K-57)

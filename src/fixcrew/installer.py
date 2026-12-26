@@ -16,11 +16,13 @@ from fixcrew.config import CONFIG_FILE, ConfigError, parse_settings
 from fixcrew.doctor import (
     KEYS,
     LABELS,
+    SETUP_BRANCH,
     Facts,
     examine,
     fingerprint,
     inspect,
     read_file,
+    setup_pulls,
     supported_runner,
     workflow_kind,
     workflow_template,
@@ -29,7 +31,6 @@ from fixcrew.gh import Gh, GhError, NotReady
 from fixcrew.language import Texts
 from fixcrew.llm import BASE_URLS, KEY_NAMES, NEMOTRON
 
-BRANCH = "fixcrew/setup"
 KEY_PAGES = {
     "NVIDIA_API_KEY": "https://build.nvidia.com",
     "GEMINI_API_KEY": "https://aistudio.google.com/apikey",
@@ -125,10 +126,13 @@ class Installer:
         say(f"\nRepo: {facts.name} ({self._describe(facts)})")
         files = self._files(facts)
         self._note_what_only_people_can_do(facts)
+        url = self._same_pull_request(files) if files else ""
+        if url:
+            files = {}
         plan = self._plan(facts, files)
-        if not plan and self.left:
-            self._finish(facts, "")
-            return ""
+        if not plan and (url or self.left):
+            self._finish(facts, url)
+            return url
         if not plan:
             say(t("\nHer şey zaten hazır.", "\nEverything is already set up."))
             return ""
@@ -141,7 +145,8 @@ class Installer:
         self._allow_pull_requests(facts)
         self._add_labels(facts)
         self._add_keys(facts)
-        url = self._open_pull_request(facts, files) if files else ""
+        if files:
+            url = self._open_pull_request(facts, files)
         self._finish(facts, url)
         return url
 
@@ -390,9 +395,6 @@ class Installer:
         t, say = self.t, self.console.say
         by_hand = t("`fixcrew init` komutunu yeniden çalıştır", "Run `fixcrew init` again")
         try:
-            if url := self._same_pull_request(files):
-                say(t(f"✅ PR zaten açık: {url}", f"✅ The pull request is already open: {url}"))
-                return url
             scopes = self.gh.scopes()
             if scopes is not None and "workflow" not in scopes:
                 raise GhError(
@@ -415,12 +417,9 @@ class Installer:
 
     def _same_pull_request(self, files: dict[str, str | None]) -> str:
         """An open one from an earlier run that makes exactly these changes."""
-        for pull in self.gh.call("GET", "/pulls?state=open&per_page=100"):
-            head = pull["head"]
-            ours = (head["repo"] or {}).get("full_name") == self.gh.repo
-            if not ours or not head["ref"].startswith(BRANCH):
-                continue
-            if all(self._has(path, text, head["ref"]) for path, text in files.items()):
+        for pull in setup_pulls(self.gh, self.gh.call("GET", "/pulls?state=open&per_page=100")):
+            ref = pull["head"]["ref"]
+            if all(self._has(path, text, ref) for path, text in files.items()):
                 return pull["html_url"]
         return ""
 
@@ -448,7 +447,7 @@ class Installer:
             "/git/commits",
             {"message": title, "tree": tree["sha"], "parents": [parent["sha"]]},
         )
-        branch = f"{BRANCH}-{commit['sha'][:7]}"
+        branch = f"{SETUP_BRANCH}-{commit['sha'][:7]}"
         call("POST", "/git/refs", {"ref": f"refs/heads/{branch}", "sha": commit["sha"]})
         changed = "\n".join(
             f"- `{path}`" + (t(" (silinir)", " (removed)") if text is None else "")
