@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-25 · Durum: K-60 dışında K-01 ile K-101 arası Esma tarafından onaylandı; K-60 modeller denendikten sonra kesinleşecek
+Tarih: 2026-12-25 · Durum: K-01 ile K-108 arası Esma tarafından onaylandı
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -76,8 +76,8 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 
 | No | Konu | Karar |
 |---|---|---|
-| K-45 | Görev başına model | Dedektif ve Kodcu: Kimi K3.1 Pro (NVIDIA). Planlayıcı ve Eleştirmen: Gemini 4 Hydrogen. Sohbet: GLM-5.3-Flash (NVIDIA). Kod arama: Nemotron 3.5 Embed 8B (NVIDIA). Yedek: MiniMax M3.1 Flash (NVIDIA). Hepsi ayarlanabilir; seçimler kendi ölçümümüzle sınanır. |
-| K-46 | Gemini anahtarı yoksa | Planlayıcı ve Eleştirmen GLM-5.3-Flash kullanır. |
+| K-45 | Görev başına model (K-60 ile değişti) | Dedektif ve Kodcu: Kimi K3.1 Pro (NVIDIA). Planlayıcı ve Eleştirmen: Gemini 4 Hydrogen. Sohbet: GLM-5.3-Flash (NVIDIA). Kod arama: Nemotron 3.5 Embed 8B (NVIDIA). Yedek: MiniMax M3.1 Flash (NVIDIA). Hepsi ayarlanabilir; seçimler kendi ölçümümüzle sınanır. |
+| K-46 | Gemini anahtarı yoksa | Bütün görevler Nemotron 3.5 Super VL kullanır, yedeği GLM-5.3-Flash'tır (K-60). |
 | K-47 | Bilgi kaynakları | Tek arama motoru, iki kaynak: kod ve proje bilgisi (README, belgeler, issue'lar, PR'lar). İndeks yerel SQLite dosyasında; kelime ve anlam araması birlikte. Ajanlar da aynı motoru kullanır. |
 | K-48 | Sohbetin cevaplayacağı sorular | Genel bilgi ("en çok hangi dil kullanılmış?"), belirli kod ("şu class'taki şu fonksiyon nasıl çalışıyor?") ve özellik özeti ("kullanıcı panelinde neler var?"). Cevap hem koddan hem README gibi belgelerden üretilir ve her zaman kanıt gösterir. |
 | K-49 | Katmanlar | Girişler, çekirdek ve bağlantılar ayrıdır. Çekirdek Gemini'yi, NVIDIA'yı veya GitHub'ı doğrudan tanımaz. |
@@ -85,18 +85,18 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-51 | Servis hataları | En fazla 4 yeniden deneme, sonra yedek model. O da olmazsa bulgular issue'ya yazılır. Yedek kullanıldıysa PR'da belirtilir. |
 | K-52 | Sohbetin derinliği | Sohbet projeyi kodu anlayan bir insan gibi bilir: mimari, çalışma prensipleri, backend, frontend, veritabanı (ör. ACID), roller (ör. superadmin var mı?), butonlar. Kodun akışını adım adım izleyerek anlatabilir. Hızdan çok doğruluk önemlidir. |
 | K-53 | Uzmana devretme | Arama tek başına yetmezse soru, kodu anlayan bir uzman ajana iletilir. Uzman repoyu araştırıp cevabı üretir, sohbet kanıtlarıyla kullanıcıya sunar. |
-| K-54 | Uzman ajan | Kimi K3.1 Pro kullanır; soru başına en fazla 15 adım ve 5 dakika. Dolunca bulduklarını ve eksik kalanı söyler. Basit sorular GLM-5.3-Flash'ta kalır. |
+| K-54 | Uzman ajan | Soru başına en fazla 15 adım ve 5 dakika. Dolunca bulduklarını ve eksik kalanı söyler. Modeller: K-60. |
 | K-55 | Proje haritası | Bir kez çıkarılıp saklanır; kod değişince yalnızca ilgili kısmı yenilenir. |
 | K-56 | Sohbet dilleri | v1'den itibaren Python, JavaScript, TypeScript, HTML ve CSS. Hata düzeltme v1'de yalnızca Python'dur (K-18). |
 | K-57 | Sohbet güvenliği | Modele anahtar verilmez; sohbet yalnızca okur, kod çalıştırmaz. |
 | K-58 | Sohbet hafızası | Aynı issue'daki önceki sorular hatırlanır, başka issue'lara karışmaz. Soru sayısı sınırı yoktur; ayrılan bağlam alanı dolunca en eski konuşmalar düşer. |
 | K-59 | Canlı yorum görünümü | Deneme sayısı ve her ajan için durum simgeli satır: tamamlandı, çalışıyor, bekliyor. |
 
-## Kodlarken alınan kararlar (K-61 ile K-71 arası 2026-12-25'te onaylandı, K-60 bekliyor)
+## Kodlarken alınan kararlar (K-61 ile K-71 arası 2026-12-25'te, K-60 2026-12-26'da onaylandı)
 
 | No | Konu | Karar | Neden |
 |---|---|---|---|
-| K-60 | Yedek model sırası | K-45'teki modeller ilk sırada kalır. Arkalarına çalıştığı denenmiş modeller eklendi: Gemini 3.5 Flash, Nemotron 3.5 Super VL ve Inkling 2 Small; sohbette Gemini 3.5 Flash-Lite; aramada Gemini Embedding 2. | 24-25 Aralık gecesi Kimi K3.1 Pro, GLM-5.3-Flash ve MiniMax M3.1 Flash hiçbir denemede cevap vermedi; Nemotron 3.5 Embed 8B de hata verdi. |
+| K-60 | Model sırası (2026-12-26'da kesinleşti) | Dedektif, Kodcu ve uzman: Gemini 3.5 Flash, Nemotron 3.5 Super VL, Gemini 4 Hydrogen, GLM-5.3-Flash. Planlayıcı ve Eleştirmen: Gemini 4 Hydrogen önde, gerisi aynı sıra. Basit sorular: Gemini 3.5 Flash-Lite önde. Kimi, MiniMax ve Inkling varsayılan listeden çıktı, `models` ayarıyla seçilebilir. GLM yavaş olduğu için son çaredir ve ona daha uzun süre tanınır. | 25 Aralık'ta 14 denemede Kimi ve MiniMax hiç, GLM 11 kez (3-5 dakikada), Nemotron 14 kez (6-16 saniyede) cevap verdi. |
 | K-61 | Gemini kotası | Gemini 4 Hydrogen, tek istekle iş gören Planlayıcı ve Eleştirmen'e ayrılır; çok istek yapan ajanlarda en son yedektir. | Ücretsiz planda günde 20 istek veriyor (Google'ın hata mesajından okundu). |
 | K-62 | Cevap vermeyen model | Bir süre atlanır; üst üste başarısız oldukça süre uzar, en fazla 6 saat. | Her soruda aynı zaman aşımını beklememek için. |
 | K-63 | Panelde gönderme izni | Panel ve komut satırı, koddan parçaların NVIDIA ve Google'a gideceğini söyleyip repo başına bir kez izin alır. | Yerel klasörün private olup olmadığı bilinemez (K-03'ün yerel karşılığı). |
@@ -143,3 +143,15 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-99 | İzleme ve gizlilik | Yalnızca kullanıcının seçtiği repolar izlenir; commit, dal, issue ve PR durumuna bakılır. Tuş vuruşları ve başka programlar izlenmez. | Güven. |
 | K-100 | Bildirimler | Aynı konu için tek bildirim; "Sonra" ve "Bunu bir daha gösterme" seçenekleri vardır. | Rahatsız etmesin. |
 | K-101 | Son tıklama | Birleştirme düğmesi yalnızca GitHub'daki birleştirme sayfasını açar. | Son karar her zaman kullanıcıda (K-16). |
+
+## Kolay kurulum (K-102 ile K-107 arası 2026-12-25'te, K-108 2026-12-26'da onaylandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-102 | Dosya ekleme | `fixcrew init` dosyaları `main`'e doğrudan değil, PR ile ekler. `fixcrew doctor` hiçbir şeyi değiştirmez. | Son tıklama kullanıcıda. |
+| K-103 | Kurulumsuz ekleme | GitHub'ı dosya adı ve içeriği dolu açan bir bağlantı. Önce denenecek, henüz yapılmadı. | Bilgisayara kurmak istemeyenler için. |
+| K-104 | PyPI | FixCrew PyPI'da yayımlanacak; en sona bırakılabilir, henüz yapılmadı. | `pipx install fixcrew` yetsin. |
+| K-105 | Sürüm | Kullanıcılar `fixcrew@v1` kullanacak. Yalnızca gerçek GitHub'da denenen sürüm `v1` olur, henüz yapılmadı. | `main`'deki bir hata herkesi aynı anda bozmasın. |
+| K-106 | Anahtarlar | Ekranda görünmez, dosyaya ve kayda yazılmaz, önce küçük bir istekle denenir. Var olan anahtarın üzerine yazılmaz. | Güvenlik. |
+| K-107 | Dil | Bilgisayarın dili Türkçeyse Türkçe, değilse İngilizce; `--lang` ile seçilebilir. | Bazı sistemler dilini bildirmiyor. |
+| K-108 | Bekleyen kurulum | Kurulum PR'ı açıksa `doctor` "dosya yok" yerine PR'ı birleştirmeyi önerir ve bağlantısını verir. | İlk gerçek denemede kullanıcıyı yanlış adıma yönlendirdi. |

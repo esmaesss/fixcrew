@@ -22,7 +22,7 @@ from fixcrew.chat import RepoChat
 from fixcrew.config import ConfigError, Settings, load_settings
 from fixcrew.crew import ApprovedPlan, CrewState, Step, run_crew
 from fixcrew.index import RepoIndex, cache_folder
-from fixcrew.language import is_turkish
+from fixcrew.language import Texts, is_turkish
 from fixcrew.llm import ModelClient, load_keys
 from fixcrew.loop import Tool
 from fixcrew.models import FileEdit, Investigation, Issue, Plan
@@ -177,16 +177,6 @@ def with_links(text: str, repo: str, commit: str) -> str:
 
 def _list(items: list[str]) -> str:
     return "\n".join(f"- {safe(item)}" for item in items)
-
-
-class Texts:
-    """Turkish for Turkish issues, otherwise English."""
-
-    def __init__(self, turkish: bool) -> None:
-        self.turkish = turkish
-
-    def __call__(self, turkish: str, english: str) -> str:
-        return turkish if self.turkish else english
 
 
 def live_comment(t: Texts, user: str, steps: list[Step], active: str) -> str:

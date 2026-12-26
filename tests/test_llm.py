@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import httpx
 import pytest
 
-from fixcrew.llm import ModelClient, load_keys
+from fixcrew.llm import GLM, MODEL_CHAINS, NEMOTRON, ModelClient, load_keys
 from fixcrew.ports import ServiceError
 
 KEYS = {"nvidia": "nv-secret", "gemini": "gm-secret"}
@@ -213,3 +213,42 @@ def test_keys_come_from_the_environment_or_env_file(tmp_path, monkeypatch):
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     (tmp_path / ".env").write_text("# x\nNVIDIA_API_KEY=from-file\nGEMINI_API_KEY='g'\n")
     assert load_keys(tmp_path) == {"nvidia": "from-env", "gemini": "g"}
+
+
+def test_gemini_can_continue_what_another_model_started():
+    seen = []
+
+    def handler(request):
+        seen.append(json.loads(request.content))
+        return httpx.Response(400) if len(seen) == 1 else stream(words("ok"))
+
+    plain = {"id": "a", "type": "function", "function": {}}
+    signed = {**plain, "extra_content": {"google": {"thought_signature": "s"}}}
+    history = [
+        {"role": "assistant", "tool_calls": [plain, plain]},
+        {"role": "assistant", "tool_calls": [signed, plain]},
+    ]
+    assert client(handler)[0].chat("chat", history).model == "gemini/second"
+    other, own = (message["tool_calls"] for message in seen[1]["messages"])
+    assert "skip" in other[0]["extra_content"]["google"]["thought_signature"]
+    assert other[1] == plain and own == [signed, plain]
+    assert history[0]["tool_calls"] == [plain, plain]  # The saved conversation stays the same.
+
+
+def test_the_slow_last_choice_gets_enough_time():
+    waits = {}
+
+    def handler(request):
+        waits[model_of(request)] = request.extensions["timeout"]["read"]
+        return httpx.Response(400) if len(waits) < 4 else stream(words("ok"))
+
+    made = ModelClient(KEYS, transport=httpx.MockTransport(handler))
+    assert made.chat("detective", [], patience=15).model == GLM
+    *others, last = waits.values()
+    assert others == [15, 15, 15] and last > 300
+
+
+def test_every_agent_has_a_backup_with_only_the_nvidia_key():
+    made = ModelClient({"nvidia": "nv-secret"})
+    for role in MODEL_CHAINS:
+        assert made.available(role) == [NEMOTRON, GLM]

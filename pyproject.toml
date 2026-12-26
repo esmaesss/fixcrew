@@ -38,6 +38,7 @@ fixcrew = "fixcrew.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"fixcrew" = ["templates/*"]
 "fixcrew.web" = ["static/**/*"]
 
 [tool.pytest.ini_options]
