@@ -96,7 +96,7 @@ be run again at any time. Add `--lang tr` for Turkish.
 |---|---|---|
 | Label `ai-fix` on an issue | Write access | A live status comment, then a pull request or a report |
 | Label `ai-fix-approved` | Write access | Continues after a plan, if `require_plan_approval` is on |
-| Comment `/ask <question>` | Read access* | An answer with links to the lines |
+| Comment `/ask <question>`, or start a new issue with it | Read access* | An answer with links to the lines |
 | Comment `/review` on a pull request | Write access | Comments with suggestions you can accept |
 
 \* On a public repo that is anyone with a GitHub account, using your quota: 30 questions a day and 5
