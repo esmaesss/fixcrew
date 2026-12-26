@@ -142,6 +142,26 @@ def test_planner_and_critic_answer_without_tools(crew):
         assert [tool["function"]["name"] for tool in options["tools"]] == ["submit"]
 
 
+def test_critic_writes_a_test_of_old_behaviour(crew):
+    def verdict(code):
+        return "submit", {"approved": True, "reason": "r", "old_behaviour_test": code}
+
+    def review(*answers, name="tests/test_shop.py"):
+        agents, model = crew(*map(verdict, answers))
+        found = FOUND.model_copy(update={"proof_test": FileEdit(path=name, new_text="x")})
+        edit = FileEdit(path="shop/cart.py", new_text="x = 1\n")
+        reply = agents.review(ISSUE, found, [edit], CheckResult(passed=True)).value
+        assert reply.passed
+        return reply.old_behaviour_test, len(model.requests)
+
+    test, _ = review("def test_a(): ...")
+    assert (test.path, test.new_text) == ("tests/test_shop_2.py", "def test_a(): ...\n")
+    assert review("", name="tests/a.test.js")[0] is None
+    assert review("test('a', () => {})", name="tests/a.test.js")[0].path == "tests/a_2.test.js"
+    assert review("def (", "def test_a(): ...")[1] == 2
+    assert review("def (", "def (")[1] == 2  # The verdict is kept, the test then finds nothing.
+
+
 TURKISH_ISSUE = Issue(number=3, title="Kargo ücreti yanlış", body="100.00 olunca alınmamalı")
 
 

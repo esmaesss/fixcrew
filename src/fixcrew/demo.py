@@ -6,6 +6,7 @@ from fixcrew.models import (
     CheckResult,
     CodeRef,
     CoderMemory,
+    Comparison,
     Diagnosis,
     FileEdit,
     FixExplanation,
@@ -13,6 +14,7 @@ from fixcrew.models import (
     Issue,
     Patch,
     Plan,
+    Review,
 )
 from fixcrew.ports import Reply
 
@@ -67,8 +69,8 @@ class DemoAgents:
         investigation: Investigation,
         edits: list[FileEdit],
         tests: CheckResult,
-    ) -> Reply[CheckResult]:
-        return Reply(CheckResult(passed=True), 600)
+    ) -> Reply[Review]:
+        return Reply(Review(passed=True), 600)
 
 
 class DemoSandbox:
@@ -83,3 +85,6 @@ class DemoSandbox:
     def run_tests(self, proof_test: FileEdit | None, edits: list[FileEdit]) -> CheckResult:
         self.runs += 1
         return CheckResult(passed=self.runs > 2, details="test_average_of_empty_list failed")
+
+    def compare(self, test: FileEdit, edits: list[FileEdit]) -> Comparison:
+        return Comparison(kept=2)

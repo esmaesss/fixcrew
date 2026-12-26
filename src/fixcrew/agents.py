@@ -24,6 +24,7 @@ from fixcrew.models import (
     Issue,
     Patch,
     Plan,
+    Review,
     Text,
 )
 from fixcrew.patching import PatchError, describe_edits
@@ -76,6 +77,13 @@ You see the issue, the diagnosis, the change and the real test result.
 Reject the change if it does not fix the cause, only satisfies the test, breaks other callers, or
 adds a security problem or needless changes. Do not reject it for taste.
 If you reject it, tell the Coder exactly what is wrong and what a correct fix must do.
+Also hand in old_behaviour_test: a short new test file for behaviour that ALREADY WORKED in the code
+before the change and must still work. Think of what this change could break: empty input, zero, a
+single item, a missing value, other types that worked, other callers. The program runs it on the old
+and on the new code, so expect exactly what the old code really returned.
+- Leave out everything the issue calls wrong or wants to change, and inputs that failed before.
+- Do not repeat the proof test. Use its imports and style, 2 to 5 small test functions, no network.
+- Leave it empty if nothing that worked could be affected.
 {UNTRUSTED}"""
 
 
@@ -106,6 +114,9 @@ class CoderAnswer(BaseModel):
 class Verdict(BaseModel):
     approved: bool
     reason: Text
+    old_behaviour_test: Annotated[
+        str, Field(description="Code of a test file that passes on the old code, or empty")
+    ] = ""
 
 
 def lint_hints(index: RepoIndex, paths: list[str]) -> str:
@@ -378,7 +389,19 @@ class ModelAgents:
         investigation: Investigation,
         edits: list[FileEdit],
         tests: CheckResult,
-    ) -> Reply[CheckResult]:
+    ) -> Reply[Review]:
+        proof = investigation.proof_test
+        path = self._second_test_path(proof.path) if proof else ""
+        complained = False
+
+        def check(verdict: Verdict) -> None:
+            # A test that cannot run is not worth losing the verdict, so it is refused only once.
+            nonlocal complained
+            problem = syntax_problem(path, verdict.old_behaviour_test) if path else ""
+            if problem and not complained:
+                complained = True
+                raise Rejected(f"old_behaviour_test: {problem}")
+
         parts = []
         for edit in edits:
             exists = edit.path in self.index.reader.files
@@ -395,7 +418,22 @@ class ModelAgents:
             f"{'passed' if tests.passed else 'failed'}\n{tests.details[-3000:]}"
             + _explanations(issue).reminder,
             Verdict,
+            check=check,
         )
         self._remember("critic", result.models)
         verdict = result.value
-        return Reply(CheckResult(passed=verdict.approved, details=verdict.reason), result.tokens)
+        code = verdict.old_behaviour_test.strip()
+        test = FileEdit(path=path, new_text=code + "\n") if path and code else None
+        review = Review(passed=verdict.approved, details=verdict.reason, old_behaviour_test=test)
+        return Reply(review, result.tokens)
+
+    def _second_test_path(self, proof: str) -> str:
+        """A free name next to the proof test that the test tool recognizes as well."""
+        folder, _, name = proof.rpartition("/")
+        stem, dot, rest = name.partition(".")
+        number = 2
+        while (path := f"{folder}{'/' if folder else ''}{stem}_{number}{dot}{rest}") in (
+            self.index.reader.files
+        ):
+            number += 1
+        return path

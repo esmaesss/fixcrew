@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-25 · Durum: K-01 ile K-108 arası Esma tarafından onaylandı
+Tarih: 2026-12-25 · Durum: K-01 ile K-109 arası Esma tarafından onaylandı
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -155,3 +155,9 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-106 | Anahtarlar | Ekranda görünmez, dosyaya ve kayda yazılmaz, önce küçük bir istekle denenir. Var olan anahtarın üzerine yazılmaz. | Güvenlik. |
 | K-107 | Dil | Bilgisayarın dili Türkçeyse Türkçe, değilse İngilizce; `--lang` ile seçilebilir. | Bazı sistemler dilini bildirmiyor. |
 | K-108 | Bekleyen kurulum | Kurulum PR'ı açıksa `doctor` "dosya yok" yerine PR'ı birleştirmeyi önerir ve bağlantısını verir. | İlk gerçek denemede kullanıcıyı yanlış adıma yönlendirdi. |
+
+## Düzeltme güvenilirliği (K-109 2026-12-26'da onaylandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-109 | Eski davranış kontrolü | Eleştirmen "Eskiden çalışan hangi durum bozulabilir?" diye sorar ve test yazar. Testler Docker'da eski ve yeni kodda çalışır; eskide geçip yenide kalan varsa düzeltme geri döner. | Bir ölçümde ekip hatayı düzeltti ama boş listeyi bozdu ve bunu kimse fark etmedi. Kararı modelin tahmini değil, gerçek test verir. |

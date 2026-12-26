@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-108, FR-67 ile FR-86). Yalnızca `init` ve `doctor` kodlandı |
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-109, FR-67 ile FR-86). Yalnızca `init` ve `doctor` kodlandı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -98,6 +98,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-12 Testçi** kanıt testini ve mevcut testleri kutuda çalıştırır. Sonuç model yorumuyla değil, testlerin gerçek çıktısıyla belirlenir. (K-08, K-14)
 - **FR-13** Başarı koşulu: kanıt testi geçer ve önceden geçen hiçbir test bozulmaz. Önceden başarısız olan testler ayrıca raporlanır. (K-08)
 - **FR-14 Eleştirmen** yamayı issue'ya uygunluk, yan etki ve güvenlik açısından inceler; onaylar veya gerekçeyle Kodcu'ya döndürür. (K-08)
+- **FR-87 Eski davranış kontrolü** Eleştirmen, değişiklikten önce çalışan davranışlar için bir test dosyası da yazar. Onay verirse kod bu testleri kutuda eski ve yeni kodda çalıştırır. Eskide geçip yenide geçmeyen varsa düzeltme Kodcu'ya döner. Eskide de geçmeyen testler sayılmaz. Bu testler PR'a eklenmez; PR kaç tanesinin geçtiğini yazar. Kanıt testi yoksa bu kontrol yapılmaz. (K-109)
 - **FR-15** Geçişler koddaki kurallarla belirlenir, bir model tarafından seçilmez. (K-09)
 
 ### 3.3 Limitler

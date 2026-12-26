@@ -239,6 +239,14 @@ def explain(t: Texts, state: CrewState, fallbacks: list[str], link: Callable[[st
         parts.append(
             f"### {t('Testler', 'Tests')}\n"
             + t("Testler internetsiz Docker kutusunda geçti.", "Passed in Docker without network.")
+            + (
+                t(
+                    f"\n\nEleştirmen'in yazdığı {kept} ek test hem eski hem yeni kodda geçti.",
+                    f"\n\n{kept} extra tests by the Critic pass on the old and on the new code.",
+                )
+                if (kept := state.get("kept", 0))
+                else ""
+            )
             + (f"\n\n{safe(tests[-1500:])}" if tests else "")
         )
     elif state.get("plan"):

@@ -95,7 +95,11 @@ def solve(bug: Bug, mode: str, client: ModelClient) -> dict[str, Any]:
                         "proven": state.get("proven", False),
                         "steps": [f"{s.agent}: {s.result}" for s in state["steps"]],
                         "models": agents.models_used,
+                        "kept": state.get("kept", 0),
+                        "failures": [f.model_dump() for f in state.get("failures", [])],
                     }
+                    if row["failures"] and (proof := state["investigation"].proof_test):
+                        row["proof_test"] = proof.new_text
                 else:
                     edits, row["claimed"], tokens, attempts, models = single_agent(
                         issue, index, client, sandbox

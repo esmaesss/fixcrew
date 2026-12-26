@@ -56,6 +56,7 @@ class CrewState(TypedDict, total=False):
     replanned: bool
     patch: Patch
     tests: CheckResult
+    kept: int  # Old behaviours that were tested before and after the final patch.
     passed: bool
     attempts: int
     failures: Annotated[list[FailedAttempt], operator.add]
@@ -194,11 +195,25 @@ def run_crew(
         since = clock()
         patch = state["patch"]
         reply = agents.review(state["issue"], state["investigation"], patch.edits, state["tests"])
-        check = reply.value
+        passed, details, kept = reply.value.passed, reply.value.details, 0
+        result = "approved" if passed else "rejected"
+        test = reply.value.old_behaviour_test
+        if passed and test:
+            compared = sandbox.compare(test, patch.edits)
+            kept = compared.kept
+            if compared.broken:
+                passed, result = False, "old behaviour is broken"
+                names = "\n".join(compared.broken[:20])
+                details = (
+                    f"The bug is fixed, but these tests passed before the change and fail now:\n"
+                    f"{names}\nKeep this behaviour. The tests:\n{(test.new_text or '')[:4000]}\n"
+                    f"{compared.details[-3000:]}"
+                )
         return {
-            "passed": check.passed,
-            "failures": [] if check.passed else [failure(state, "review", check.details, patch)],
-            **log("critic", "approved" if check.passed else "rejected", reply.tokens, since),
+            "passed": passed,
+            "kept": kept,
+            "failures": [] if passed else [failure(state, "review", details, patch)],
+            **log("critic", result, reply.tokens, since),
         }
 
     def guarded(node: Callable[[CrewState], dict[str, Any]]) -> Callable[[CrewState], dict]:
