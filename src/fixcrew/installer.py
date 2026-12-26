@@ -280,6 +280,10 @@ class Installer:
         for path, text in files.items():
             if text is None:
                 plan.append(t(f"PR ile silinecek: {path}", f"Remove with a pull request: {path}"))
+            elif path in facts.files:
+                plan.append(
+                    t(f"PR ile güncellenecek: {path}", f"Update with a pull request: {path}")
+                )
             else:
                 plan.append(t(f"PR ile eklenecek: {path}", f"Add with a pull request: {path}"))
         return plan
@@ -457,12 +461,13 @@ class Installer:
             "Bu PR birleşince FixCrew bu repoda çalışır:\n\n"
             "- Issue'ya `ai-fix` etiketi koy: hatayı testle kanıtlar, düzeltir ve PR açar\n"
             "- PR'a `/review` yaz: değişikliği inceler\n"
-            "- `/ask <soru>` yaz: kod hakkındaki soruyu cevaplar\n\n"
+            "- Yoruma ya da yeni bir issue'ya `/ask <soru>` yaz: kod hakkındaki soruyu cevaplar\n\n"
             "FixCrew hiçbir PR'ı onaylamaz ve birleştirmez.\n\nDeğişen dosyalar:\n",
             "After this is merged, FixCrew works in this repo:\n\n"
             "- Add the label `ai-fix` to an issue: it proves the bug, fixes it and opens a pull "
             "request\n- Write `/review` in a pull request: it reviews the change\n"
-            "- Write `/ask <question>`: it answers questions about the code\n\n"
+            "- Write `/ask <question>` in a comment or a new issue: it answers questions "
+            "about the code\n\n"
             "FixCrew never approves or merges a pull request.\n\nChanged files:\n",
         )
         data = {"title": title, "head": branch, "base": facts.branch, "body": body + changed}

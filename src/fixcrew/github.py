@@ -33,6 +33,7 @@ from fixcrew.runners import choose_runner
 from fixcrew.sandbox import DockerSandbox
 
 FIX_LABEL = "ai-fix"
+ISSUE_ITSELF = 0  # Marks a question that is the issue and not one of its comments.
 APPROVED_LABEL = "ai-fix-approved"
 BOT = "github-actions[bot]"
 MARK = re.compile(r"<!-- fixcrew:(fix|ask|review) user=([\w\[\]-]+)(?: question=(\d+))? -->")
@@ -298,6 +299,23 @@ def load_plan(comments: list[dict[str, Any]]) -> ApprovedPlan | None:
     return None
 
 
+def asked_in(text: str | None) -> str:
+    """The question after `/ask`, or an empty string."""
+    found = re.match(r"\s*/ask\b\s*(.*)", text or "", re.S)
+    return found[1].strip() if found else ""
+
+
+def asked_in_issue(issue: dict[str, Any]) -> str:
+    """An issue can be a question itself, if its title or its text starts with `/ask`."""
+    title, body = issue.get("title") or "", (issue.get("body") or "").strip()
+    if question := asked_in(title):
+        details = asked_in(body) or ("" if body == "/ask" else body)
+        return f"{question}\n\n{details}".strip()
+    if title.strip() == "/ask":
+        return asked_in(body) or ("" if body == "/ask" else body)
+    return asked_in(body) or (title.strip() if body == "/ask" else "")
+
+
 class ActionRun:
     """Handle one GitHub event."""
 
@@ -337,13 +355,16 @@ class ActionRun:
             label = self.event["label"]["name"]
             if label in (FIX_LABEL, APPROVED_LABEL):
                 return self._guard(user, lambda s: self._fix(user, label, s), label=label)
+        if self.name == "issues" and action == "opened" and (question := asked_in_issue(self.item)):
+            # Only when it is opened: an edit would use up another question of the day.
+            return self._guard(
+                user, lambda s: self._ask(user, question, ISSUE_ITSELF, s), asks=True
+            )
         if self.name == "issue_comment" and action == "created":
             body = self.event["comment"]["body"] or ""
-            question = re.match(r"\s*/ask\b\s*(.*)", body, re.S)
-            if question and question[1].strip():
-                return self._guard(
-                    user, lambda s: self._ask(user, question[1].strip(), s), asks=True
-                )
+            if question := asked_in(body):
+                asked = self.event["comment"]["id"]
+                return self._guard(user, lambda s: self._ask(user, question, asked, s), asks=True)
             if re.match(r"\s*/review(?!\S)", body):
                 return self._guard(user, lambda s: self._review(user, s))
         return "Nothing to do"
@@ -521,9 +542,9 @@ class ActionRun:
         title = t("Düzeltme hazır", "The fix is ready")
         return f"### {title}\n{url}\n\n{text}"
 
-    def _ask(self, user: str, question: str, settings: Settings) -> str:
+    def _ask(self, user: str, question: str, asked: int, settings: Settings) -> str:
+        """`asked` is the id of the comment with the question, or ISSUE_ITSELF."""
         t = Texts(is_turkish(question))
-        asked = self.event["comment"]["id"]
         mark = f"<!-- fixcrew:ask user={user} question={asked} -->\n"
         working = t("🔄 Rehber koda bakıyor…", "🔄 The Guide is reading the code…")
         answer_id = self.github.comment(self.issue_number, mark + working)
@@ -540,7 +561,7 @@ class ActionRun:
                 return "Stopped: daily limit"
         try:
             index = self._open_index()
-            chat = RepoChat(index, self._client, [self._issue_search()])
+            chat = RepoChat(index, self._client, [self._issue_search(asked)])
             answer = chat.ask(question, self._earlier_turns(asked))
         except (ServiceError, GitHubError, httpx.HTTPError) as error:
             failed = t("Şu an cevap veremiyorum", "I cannot answer right now")
@@ -619,19 +640,19 @@ class ActionRun:
     def _earlier_turns(self, asked: int) -> list[tuple[str, str]]:
         """Questions and answers of this issue only."""
         comments = self.github.pages(f"/issues/{self.issue_number}/comments")
-        texts = {comment["id"]: comment["body"] or "" for comment in comments}
+        texts = {comment["id"]: asked_in(comment["body"]) for comment in comments}
+        texts[ISSUE_ITSELF] = asked_in_issue(self.item)
         turns = []
         for comment in comments:
             mark = MARK.search(comment["body"] or "")
             if not mark or mark[1] != "ask" or comment["user"]["login"] != BOT:
                 continue
             question = int(mark[3] or 0)
-            if question in texts and question != asked:
-                text = re.sub(r"^\s*/ask\s*", "", texts[question])
+            if question != asked and (text := texts.get(question)):
                 turns.append((text, MARK.sub("", comment["body"]).split("<details>")[0].strip()))
         return turns
 
-    def _issue_search(self) -> Tool:
+    def _issue_search(self, asked: int) -> Tool:
         """Issues and pull requests are a source too. They are loaded only when needed."""
         loaded: list[dict[str, Any]] = []
 
@@ -644,6 +665,8 @@ class ActionRun:
             terms = [word.strip().lower() for word in words.split("|") if word.strip()]
             rows = []
             for item in loaded:
+                if asked == ISSUE_ITSELF and item["number"] == self.issue_number:
+                    continue  # A question is not a source for its own answer.
                 text = f"{item['title']}\n{item['body'] or ''}"
                 if any(term in text.lower() for term in terms):
                     kind = "PR" if "pull_request" in item else "Issue"

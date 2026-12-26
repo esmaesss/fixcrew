@@ -8,7 +8,7 @@ from test_chat import FakeModel
 from test_local import ShopAgents, git, repo  # noqa: F401
 
 from fixcrew.demo import DemoSandbox
-from fixcrew.github import BOT, ActionRun, GitHub, safe, with_links
+from fixcrew.github import BOT, ActionRun, GitHub, asked_in_issue, safe, with_links
 
 NOW = datetime(2026, 12, 25, 9, tzinfo=UTC)
 
@@ -67,11 +67,20 @@ def server():
 
 @pytest.fixture
 def act(repo, server, tmp_path):  # noqa: F811
-    def run(user="dev", *, label=None, comment=None, private=False, model=None, title="Shipping"):
+    def run(
+        user="dev",
+        *,
+        label=None,
+        comment=None,
+        opened=None,
+        private=False,
+        model=None,
+        title="Shipping",
+    ):
         event = {
-            "action": "labeled" if label else "created",
+            "action": "labeled" if label else "opened" if opened is not None else "created",
             "sender": {"login": user, "type": "User"},
-            "issue": {"number": 7, "title": title, "body": "It is wrong"},
+            "issue": {"number": 7, "title": title, "body": opened or "It is wrong"},
             "repository": {"private": private, "default_branch": "main"},
         }
         if label:
@@ -87,7 +96,7 @@ def act(repo, server, tmp_path):  # noqa: F811
             return agents
 
         return ActionRun(
-            "issues" if label else "issue_comment",
+            "issues" if label or opened is not None else "issue_comment",
             event,
             repo,
             GitHub("me/shop", "token", transport=httpx.MockTransport(server)),
@@ -172,6 +181,60 @@ def test_earlier_questions_of_the_issue_are_remembered(act):
     act(comment="/ask what does getSum() return?", model=model)
     texts = [message["content"] for message in model.requests[0][1]]
     assert texts[1] == "what does getSum() take?" and "A discount" in texts[2]
+
+
+@pytest.mark.parametrize(
+    ("title", "body", "question"),
+    [
+        ("Question", "/ask what does getSum() take?", "what does getSum() take?"),
+        ("/ask what does it do?", None, "what does it do?"),
+        ("/ask what does it do?", "In short", "what does it do?\n\nIn short"),
+        ("/ask what?", "/ask in short", "what?\n\nin short"),
+        ("What does it do?", "/ask", "What does it do?"),
+        ("/ask", "What does it do?", "What does it do?"),
+        ("/ask", "/ask", ""),
+        ("Bug", "Please /ask somebody", ""),
+        ("/asking", None, ""),
+    ],
+)
+def test_question_in_a_new_issue(title, body, question):
+    assert asked_in_issue({"title": title, "body": body}) == question
+
+
+def test_new_issue_is_answered_and_remembered(act, server):
+    first = "/ask what does getSum() take?"
+    model = FakeModel("A discount [shop/cart.py:12]")
+    assert act("reader", opened=first, model=model) == "Answered (search)"
+    assert "question=0 -->" in server.comments[0]["body"]
+    assert not any("closed" in str(data) for _, _, data in server.calls)
+    # A later comment knows the question of the issue.
+    turns = remembered(server, first)
+    assert turns[0][0] == "what does getSum() take?" and "A discount" in turns[0][1]
+
+
+def remembered(server, body):
+    github = GitHub("me/shop", "token", transport=httpx.MockTransport(server))
+    event = {"issue": {"number": 7, "title": "Question", "body": body}}
+    return ActionRun("issue_comment", event, None, github)._earlier_turns(99)
+
+
+def test_new_issue_follows_the_same_limits(act, server, repo):  # noqa: F811
+    question = "/ask what does getSum() take?"
+    assert act("stranger", opened=question).startswith("Stopped")
+    assert act("reader", opened=question, private=True) == "Stopped: private repo"
+    assert act("reader", opened="It is broken") == "Nothing to do"
+    for number in range(5):
+        server.add(f"<!-- fixcrew:ask user=reader question={number} -->", BOT)
+    assert act("reader", opened=question) == "Stopped: daily limit"
+
+
+def test_a_question_does_not_find_itself(server):
+    issues = [{"number": n, "title": "getSum", "body": "", "state": "open"} for n in (7, 8)]
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=issues))
+    event = {"issue": {"number": 7, "title": "", "body": ""}}
+    run = ActionRun("issues", event, None, GitHub("me/shop", "token", transport=transport))
+    assert "#7" not in run._issue_search(0).run(words="getSum")
+    assert "#7" in run._issue_search(5).run(words="getSum")
 
 
 def test_questions_are_limited_per_person_and_day(act, server):

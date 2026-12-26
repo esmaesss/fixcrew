@@ -1,6 +1,6 @@
 # FixCrew: Proje Kararları
 
-Tarih: 2026-12-25 · Durum: K-01 ile K-109 arası Esma tarafından onaylandı
+Tarih: 2026-12-25 · Durum: K-01 ile K-110 arası Esma tarafından onaylandı
 
 FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR açan çok ajanlı bir yazılım ekibidir. Kod bu kararlara uyar. Değişiklik gerekirse önce bu belge güncellenir.
 
@@ -161,3 +161,9 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | No | Konu | Karar | Neden |
 |---|---|---|---|
 | K-109 | Eski davranış kontrolü | Eleştirmen "Eskiden çalışan hangi durum bozulabilir?" diye sorar ve test yazar. Testler Docker'da eski ve yeni kodda çalışır; eskide geçip yenide kalan varsa düzeltme geri döner. | Bir ölçümde ekip hatayı düzeltti ama boş listeyi bozdu ve bunu kimse fark etmedi. Kararı modelin tahmini değil, gerçek test verir. |
+
+## Soruyla açılan issue (K-110 2026-12-26'da onaylandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-110 | `/ask` ile açılan issue | Başlık veya açıklama `/ask` ile başlıyorsa FixCrew issue'nun altına cevap yazar. İzinler ve günlük sınırlar aynıdır. Issue'yu kapatmaz. Sonradan düzenlenirse yeniden cevaplamaz. | Yeni gelen biri doğal olarak issue açıp soruyor; düzenlemeler günlük hakkı harcamasın. |
