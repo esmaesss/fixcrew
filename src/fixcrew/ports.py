@@ -33,6 +33,12 @@ class Agents(Protocol):
 
     def investigate(self, issue: Issue) -> Reply[Investigation]: ...
 
+    def check_proof(
+        self, issue: Issue, investigation: Investigation, result: CheckResult
+    ) -> Reply[FileEdit | None]:
+        """Look at the proof test's real result. Return a corrected test, or None to keep it."""
+        ...
+
     def plan(
         self, issue: Issue, investigation: Investigation, memory: CoderMemory
     ) -> Reply[Plan]: ...
@@ -54,6 +60,10 @@ class Agents(Protocol):
 
 class Sandbox(Protocol):
     """Runs the repo's code in isolation. Uses no AI model, so results cannot be made up."""
+
+    def failing_tests(self) -> list[str]:
+        """The repo's own tests that fail before any change."""
+        ...
 
     def confirm_bug(self, proof_test: FileEdit) -> CheckResult:
         """Pass if the proof test really fails on the unchanged code."""

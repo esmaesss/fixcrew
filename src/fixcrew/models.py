@@ -61,6 +61,10 @@ class Issue(BaseModel):
     number: Annotated[int, Field(ge=1)]
     title: Text
     body: str = ""
+    # Only for a change of a pull request. The request comes from a person with write access.
+    request: str = ""
+    changes: str = ""  # What the pull request has changed so far.
+    comments: str = ""
 
 
 class FileEdit(BaseModel):
@@ -70,12 +74,26 @@ class FileEdit(BaseModel):
     new_text: str | None
 
 
+Decision = Literal[
+    "fix_bug",
+    "change_behaviour",
+    "keep_behaviour",
+    "tests_must_change",
+    "unclear",
+    "too_big",
+    "already_done",
+    "not_allowed",
+]
+
+
 class Investigation(BaseModel):
     """The Detective's result. `proof_test` is a new test that should fail because of the bug."""
 
     notes: Text
+    decision: Decision = "fix_bug"
     diagnosis: Diagnosis | None = None
     proof_test: FileEdit | None = None
+    places: list[CodeRef] = []  # Lines that a question to the person is about.
 
     @model_validator(mode="after")
     def _check_proof(self) -> Self:
@@ -100,6 +118,7 @@ class CheckResult(BaseModel):
 
     passed: bool
     details: str = ""
+    broken: list[str] = []  # Existing tests that passed before the change.
 
 
 class Review(CheckResult):

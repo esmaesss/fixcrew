@@ -270,3 +270,50 @@ def test_demo_command(capsys):
     assert "no AI model is used" in output
     assert "new plan ready" in output
     assert "Outcome: pull_request" in output
+
+
+REQUEST = DEMO_ISSUE.model_copy(update={"request": "return 0 for an empty list"})
+
+
+class Correcting(FakeCrew):
+    """The Detective sees the result of its test and hands in other ones."""
+
+    def __init__(self, *corrections, results, **options):
+        super().__init__(**options)
+        self.corrections, self.results = list(corrections), list(results)
+
+    def confirm_bug(self, proof_test):
+        self._call("confirm")
+        return self.results.pop(0)
+
+    def check_proof(self, issue, investigation, result):
+        self._call("check")
+        code = self.corrections.pop(0) if self.corrections else None
+        proof = investigation.proof_test
+        return Reply(code and proof.model_copy(update={"new_text": code}), 5)
+
+
+@pytest.mark.parametrize(
+    ("corrections", "results", "proven", "last"),
+    [
+        ([], [OK], True, None),
+        (["better"], [OK, OK], True, "better"),
+        (["better"], [FAILED, OK], True, "better"),
+        (["worse"], [OK, FAILED], False, None),
+        (["one", "two", "three"], [OK, OK, OK], True, "two"),
+    ],
+)
+def test_wrong_proof_tests_are_corrected_before_they_are_locked(
+    tmp_path, corrections, results, proven, last
+):
+    repo = create_demo_repo(tmp_path)
+    crew = Correcting(*corrections, results=results, decision="change_behaviour")
+    state = run_crew(REQUEST, repo, crew, crew, Settings())
+    assert state["proven"] is proven and not crew.results
+    if last:
+        assert state["investigation"].proof_test.new_text == last
+
+
+def test_a_reported_bug_is_handled_as_before(run):
+    crew = Correcting("better", results=[OK])
+    assert run(crew)["proven"] and "check" not in crew.calls

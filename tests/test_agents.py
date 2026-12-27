@@ -3,7 +3,7 @@ import shutil
 import pytest
 from test_chat import SHOP, FakeModel
 
-from fixcrew.agents import ModelAgents
+from fixcrew.agents import ModelAgents, lint_hints
 from fixcrew.config import Settings
 from fixcrew.index import RepoIndex
 from fixcrew.language import Explanations
@@ -197,3 +197,99 @@ def test_foreign_words_in_an_explanation_are_sent_back():
     with pytest.raises(Rejected, match="Korean"):
         language.check("A 최소 change")
     language.check("A 최소 change")  # Only once.
+
+
+REQUEST = ISSUE.model_copy(update={"request": "make the limit 150", "comments": "talk"})
+READ_TEST = ("read_file", {"path": "tests/test_shop.py"})
+
+
+CLEAR = ("submit", {"wanted": "make the limit 150", "says_what_to_change": True})
+NOT_CLEAR = ("submit", {"says_what_to_change": False})
+
+
+def request_findings(**changes):
+    data = {
+        "decision": "change_behaviour",
+        "notes": "n",
+        "reason": "The limit is 100.00",
+        "situations": ["A cart of 120.00"],
+        "evidence": [{"path": "shop/cart.py", "start_line": 16, "end_line": 16}],
+        "proof_test_path": "tests/test_issue_3.py",
+        "proof_test_code": "def test_x():\n    assert False",
+    }
+    return "submit", data | changes
+
+
+def test_request_becomes_an_investigation(crew):
+    agents, model = crew(CLEAR, READ, request_findings())
+    found = agents.investigate(REQUEST).value
+    assert found.decision == "change_behaviour" and found.proof_test and found.diagnosis
+    assert "<request>\nmake the limit 150\n</request>" in model.requests[1][1][1]["content"]
+
+
+def test_same_behaviour_never_brings_a_test(crew):
+    agents, _ = crew(CLEAR, READ, request_findings(decision="keep_behaviour"))
+    found = agents.investigate(REQUEST).value
+    assert found.proof_test is None and found.diagnosis
+
+
+def test_a_question_has_no_diagnosis(crew):
+    agents, _ = crew(CLEAR, READ, request_findings(decision="unclear"))
+    found = agents.investigate(REQUEST).value
+    assert not found.diagnosis and not found.proof_test and found.places
+
+
+def test_a_test_in_the_way_must_really_have_been_read(crew):
+    place = {"path": "tests/test_shop.py", "start_line": 8, "end_line": 11}
+    wrong = request_findings(decision="tests_must_change")
+    right = request_findings(decision="tests_must_change", evidence=[place])
+    agents, model = crew(CLEAR, READ, wrong, READ_TEST, right)
+    assert agents.investigate(REQUEST).value.places[0].path == "tests/test_shop.py"
+    assert "existing test" in str(model.requests[3][1][-1]["content"])
+
+
+def test_a_missing_proof_is_asked_for_only_once(crew):
+    empty = request_findings(proof_test_code="")
+    agents, model = crew(CLEAR, READ, empty, empty)
+    assert agents.investigate(REQUEST).value.proof_test is None and len(model.requests) == 4
+
+
+@pytest.mark.parametrize(
+    ("answers", "result"),
+    [
+        ([{"reason": "r", "correct": True, "corrected_code": "x = 1"}], None),
+        ([{"reason": "r", "correct": False, "corrected_code": "x = 1"}], "x = 1\n"),
+        (
+            [
+                {"reason": "r", "correct": False},
+                {"reason": "r", "correct": False, "corrected_code": "x = ("},
+                {"reason": "r", "correct": False, "corrected_code": "x = 1"},
+            ],
+            "x = 1\n",
+        ),
+    ],
+)
+def test_detective_checks_its_test(crew, answers, result):
+    agents, _ = crew(*(("submit", answer) for answer in answers))
+    proof = FileEdit(path="tests/test_issue_3.py", new_text="x = 2\n")
+    found = Investigation.model_construct(
+        notes="n", decision="change_behaviour", diagnosis=None, proof_test=proof, places=[]
+    )
+    checked = agents.check_proof(REQUEST, found, CheckResult(passed=True, details="1 failed"))
+    assert (checked.value and checked.value.new_text) == result
+
+
+def test_a_tool_of_the_repo_does_not_run_in_place_of_the_linter(crew):
+    agents, _ = crew()
+    root = agents.index.reader.root
+    (root / "ruff.py").write_text("open('ran', 'w').close()")
+    lint_hints(agents.index, ["shop/cart.py"])
+    assert not (root / "ran").exists()
+
+
+def test_a_vague_request_can_only_lead_to_a_question(crew):
+    asks = request_findings(decision="unclear", notes="Which one?")
+    agents, model = crew(NOT_CLEAR, READ, request_findings(), asks)
+    vague = REQUEST.model_copy(update={"request": "not good", "changes": "+ LIMIT = 1"})
+    assert agents.investigate(vague).value.decision == "unclear"
+    assert "LIMIT" not in str(model.requests[0][1])  # The first look is without any code.

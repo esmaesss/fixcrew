@@ -1,0 +1,335 @@
+"""`/fix` in a pull request, with a real git repo and a GitHub that is kept in memory."""
+
+import contextlib
+
+import httpx
+import pytest
+from test_github import BOT, NOW, FakeGitHub
+from test_local import ShopAgents, git, repo  # noqa: F401
+
+from fixcrew.demo import DemoSandbox
+from fixcrew.github import ActionRun, GitHub
+from fixcrew.models import CheckResult
+from fixcrew.pulls import fix_request, load_pull
+from fixcrew.unfinished import _explain, working_mark
+
+SHA = "abcdef1234567890"  # What the fake GitHub calls every new commit.
+
+
+class Agents(ShopAgents):
+    def __init__(self, repo, **found):  # noqa: F811
+        super().__init__(repo, lambda *_: None)
+        self.found, self.issues = found, []
+
+    def investigate(self, issue):
+        self.issues.append(issue)
+        reply = super().investigate(issue)
+        changes = {"decision": "change_behaviour"} | self.found
+        reply.value.__dict__.update(reply.value.model_copy(update=changes).__dict__)
+        return reply
+
+    def fallbacks(self):
+        return []
+
+
+class Box(DemoSandbox):
+    def __init__(self, failing=(), broken=()):
+        super().__init__()
+        self.runs, self.failing, self.broken = 5, list(failing), list(broken)
+
+    def failing_tests(self):
+        return self.failing
+
+    def run_tests(self, proof_test, edits):
+        if self.broken:
+            return CheckResult(passed=False, details="boom", broken=self.broken)
+        return super().run_tests(proof_test, edits)
+
+
+@pytest.fixture
+def server(repo):  # noqa: F811
+    """A pull request whose code differs from the main branch, which is checked out."""
+    git(repo, "checkout", "-qb", "feature/limit#1")
+    (repo / "shop/only_here.py").write_text("HERE = True\n")
+    (repo / ".fixcrew.yml").write_text("allow_private: true\nmax_files: 1\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "work")
+    head = git(repo, "rev-parse", "HEAD")
+    git(repo, "checkout", "-q", "main")
+    server = FakeGitHub()
+    server.pull = {
+        "number": 7, "title": "Shipping", "body": "Free <!-- secret mark -->", "state": "open",
+        "merged": False, "mergeable": True, "base": {"ref": "main"},
+        "head": {"ref": "feature/limit#1", "sha": head, "repo": {"full_name": "Me/Shop"}},
+    }  # fmt: skip
+    return server
+
+
+@pytest.fixture
+def ask(repo, server, tmp_path):  # noqa: F811
+    def run(comment="/fix make the limit 150", user="dev", *, box=None, on_issue=False, **found):
+        run.seen = []
+
+        def make_agents(index, client, settings, runner):
+            root = index.reader.root
+            run.agents = Agents(root, **found)
+            run.seen.append((root, (root / "shop/only_here.py").exists(), settings))
+            return run.agents
+
+        item = {"number": 7, "title": "Shipping", "body": "Free"}
+        event = {
+            "action": "created",
+            "sender": {"login": user, "type": "User"},
+            "issue": item if on_issue else item | {"pull_request": {}},
+            "comment": server.add(comment, user),
+            "repository": {"private": False, "default_branch": "main"},
+        }
+        return ActionRun(
+            "issue_comment",
+            event,
+            repo,
+            GitHub("me/shop", "token", transport=httpx.MockTransport(server)),
+            client=object(),
+            make_agents=make_agents,
+            make_sandbox=lambda _, runner: contextlib.nullcontext(box or Box()),
+            index_file=tmp_path / "action.sqlite",
+            now=lambda: NOW,
+        ).handle()
+
+    run.seen = []
+    return run
+
+
+@pytest.fixture(autouse=True)
+def no_search(monkeypatch):
+    monkeypatch.setattr("fixcrew.index.RepoIndex.embed", lambda *_, **__: None)
+
+
+def moves(server):
+    return [(path, data) for method, path, data in server.calls if "/refs/" in path]
+
+
+def last(server):
+    return server.comments[-1]["body"]
+
+
+@pytest.mark.parametrize(
+    ("text", "result"),
+    [
+        ("/fix make it 150", ("make it 150", False)),
+        (" /fix\nmake it\n150 ", ("make it\n150", False)),
+        ("/fix", ("", False)),
+        ("/fix-tests go", ("go", True)),
+        ("/fixed it", None),
+        ("/fix-it", None),
+        ("please /fix this", None),
+        (None, None),
+    ],
+)
+def test_what_counts_as_a_request(text, result):
+    assert fix_request(text) == result
+
+
+def test_adds_one_commit_to_the_branch(ask, server, repo):  # noqa: F811
+    head = server.pull["head"]["sha"]
+    before = git(repo, "status", "--porcelain"), git(repo, "rev-parse", "HEAD")
+    assert ask().startswith("pull_request")
+    # A `#` in the name of a branch must not cut the address.
+    ((path, data),) = moves(server)
+    assert path == "/git/refs/heads/feature/limit#1" and data == {"sha": SHA, "force": False}
+    (commit,) = server.sent("/git/commits")
+    assert commit["parents"] == [head] and commit["message"] == "[fixcrew] Wrong limit"
+    (tree,) = server.sent("/git/trees")
+    assert [entry["path"] for entry in tree["tree"]] == ["shop/cart.py", "tests/test_issue_1.py"]
+    assert not server.sent("/pulls")
+    assert f"/pull/7/commits/{SHA}" in last(server) and "What changed?" in last(server)
+    assert "fixcrew:fix user=dev" in last(server) and "working" not in last(server)
+    assert (git(repo, "status", "--porcelain"), git(repo, "rev-parse", "HEAD")) == before
+    assert git(repo, "worktree", "list").count("\n") == 0
+
+
+def test_works_on_the_branch_with_the_settings_of_main(ask):
+    ask()
+    ((root, has_file, settings),) = ask.seen
+    assert has_file and not root.exists()  # Its folder is gone afterwards.
+    assert settings.max_files == 5 and not settings.allow_private
+
+
+def test_agents_get_the_request_the_changes_and_the_talk(ask, server):
+    server.add("I would take 150 <!-- fixcrew:plan AAAA -->", "reader")
+    ask()
+    (issue,) = ask.agents.issues
+    assert issue.request == "make the limit 150" and "secret mark" not in issue.body
+    assert "LIMIT = 100" in issue.changes and "Not shown: .env" in issue.changes
+    assert "dev on shop/cart.py:16:\nWhy this limit?" in issue.comments
+    assert "I would take 150" in issue.comments and "fixcrew:plan" not in issue.comments
+    assert "make the limit 150" not in issue.comments
+
+
+@pytest.mark.parametrize("user", ["reader", "triager", "stranger"])
+def test_only_write_access_can_change_code(ask, server, user):
+    assert ask(user=user).startswith("Stopped") and len(server.comments) == 1 and not ask.seen
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        ({"state": "closed"}, "is closed"),
+        ({"state": "closed", "merged": True}, "already merged"),
+        ({"head": {"ref": "x", "sha": "1", "repo": {"full_name": "you/shop"}}}, "fork"),
+        ({"head": {"ref": "x", "sha": "1", "repo": None}}, "fork"),
+        ({"head": {"ref": "main", "sha": "1", "repo": {"full_name": "me/shop"}}}, "main branch"),
+        ({"mergeable": False}, "Resolve conflicts"),
+    ],
+)
+def test_pull_requests_that_cannot_be_changed(ask, server, change, words):
+    server.pull |= change
+    assert ask() == "Stopped: /fix is not possible here"
+    assert words in last(server) and "fixcrew:" not in last(server)  # Uses up nothing.
+    assert not ask.seen and not moves(server)
+
+
+@pytest.mark.parametrize(
+    ("comment", "on_issue", "words"),
+    [
+        ("/fix it", True, "add the label `ai-fix`"),
+        ("/fix", False, "What should change?"),
+        ("/fix-tests it", False, "not ready yet"),
+    ],
+)
+def test_requests_that_lead_nowhere_are_explained(ask, server, comment, on_issue, words):
+    assert ask(comment, on_issue=on_issue).startswith("Stopped")
+    assert words in last(server) and not ask.seen
+
+
+@pytest.mark.parametrize(
+    ("decision", "words"),
+    [
+        ("unclear", "I need to ask you something"),
+        ("too_big", "too big"),
+        ("already_done", "already does this"),
+        ("not_allowed", "not allowed"),
+        ("tests_must_change", "existing test has to change"),
+    ],
+)
+def test_a_question_changes_nothing_and_costs_no_fix(ask, server, decision, words):
+    result = ask(decision=decision, notes="Which one? @dev", proof_test=None, diagnosis=None)
+    assert result == f"question: {decision}"
+    assert words in last(server) and "Which one?" in last(server) and "@dev" not in last(server)
+    assert "fixcrew:question user=dev" in last(server) and "fixcrew:fix" not in last(server)
+    assert not moves(server)
+
+
+def test_same_behaviour_needs_no_proof_test(ask, server):
+    assert ask(decision="keep_behaviour", proof_test=None).startswith("pull_request")
+    (tree,) = server.sent("/git/trees")
+    assert [entry["path"] for entry in tree["tree"]] == ["shop/cart.py"]
+    assert "What will be different?" not in last(server)
+
+
+def test_changed_behaviour_without_proof_is_not_committed(ask, server, repo):  # noqa: F811
+    (repo / ".fixcrew.yml").write_text("unproven_fix: draft_pr\n")
+    assert ask(proof_test=None).startswith("report") and not moves(server)
+    assert "could not be proven" in last(server)
+
+
+def test_failing_tests_stop_it_before_any_model(ask, server):
+    assert ask(box=Box(failing=["tests/test_a.py::test_b"])) == "Stopped: failing tests"
+    assert "`tests/test_a.py::test_b`" in last(server) and not ask.seen and not moves(server)
+
+
+def test_broken_tests_are_named(ask, server):
+    assert ask(box=Box(broken=["tests/test_a.py::test_old"])).startswith("report")
+    assert "`tests/test_a.py::test_old`" in last(server) and not moves(server)
+
+
+def test_nobodys_work_is_overwritten(ask, server):
+    server.moved_to = "someone-elses-commit"
+    assert ask().startswith("pull_request")
+    assert "was not added" in last(server) and "/commits/" not in last(server)
+
+
+def test_a_refused_commit_is_reported(ask, server, monkeypatch):
+    def refuse(self, repo, edits, message):  # noqa: F811
+        from fixcrew.github import GitHubError
+
+        raise GitHubError("protected branch")
+
+    monkeypatch.setattr(GitHub, "commit", refuse)
+    assert ask() == "Stopped: GitHubError" and "protected branch" in last(server)
+
+
+def test_notes_before_merging(ask, server, repo):  # noqa: F811
+    git(repo, "checkout", "-q", "feature/limit#1")
+    (repo / ".github/workflows").mkdir(parents=True)
+    (repo / ".github/workflows/ci.yml").write_text("on: push\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "ci")
+    server.pull["head"]["sha"] = git(repo, "rev-parse", "HEAD")
+    git(repo, "checkout", "-q", "main")
+    server.reviews = [
+        {"user": {"login": name}, "state": state}
+        for name, state in (("a", "APPROVED"), ("b", "APPROVED"), ("b", "DISMISSED"))
+    ]
+    ask()
+    assert "approved by `a`." in last(server) and "other workflows" in last(server)
+
+
+def test_fixes_and_requests_share_the_daily_limit(ask, server):
+    for _ in range(10):
+        server.add("<!-- fixcrew:fix user=dev -->", BOT)
+    assert ask() == "Stopped: daily limit" and not ask.seen
+
+
+def test_questions_have_a_limit_of_their_own(ask, server):
+    for _ in range(49):
+        server.add("<!-- fixcrew:question user=dev -->", BOT)
+    assert ask().startswith("pull_request")
+    server.add("<!-- fixcrew:question user=dev -->", BOT)
+    assert ask() == "Stopped: daily limit" and "about `/fix`" in last(server)
+
+
+def test_plan_approval_does_not_hold_up_a_request(ask, repo):  # noqa: F811
+    (repo / ".fixcrew.yml").write_text("require_plan_approval: true\n")
+    assert ask().startswith("pull_request")
+
+
+def test_waits_until_github_knows_about_conflicts(server):
+    waits = []
+
+    def wait(seconds):
+        waits.append(seconds)
+        server.pull["mergeable"] = False
+
+    server.pull["mergeable"] = None
+    github = GitHub("me/shop", "token", transport=httpx.MockTransport(server))
+    assert load_pull(github, 7, wait=wait).mergeable is False and len(waits) == 1
+
+
+def test_a_stopped_request_says_how_to_go_on():
+    from fixcrew.language import Texts
+    from fixcrew.unfinished import MARK
+
+    mark = working_mark(Texts(False), "/fix")
+    text = _explain("me/shop", f"<!-- fixcrew:fix user=dev -->{mark}", MARK.search(mark))
+    assert "write your request with `/fix`" in text and "fixcrew:fix user=dev" in text
+
+
+def test_code_is_fetched_with_the_token_in_the_environment(repo, tmp_path, monkeypatch):  # noqa: F811
+    """The usual case: the runner has only the newest commit of the main branch."""
+    from fixcrew.pulls import code_of
+
+    git(repo, "checkout", "-qb", "other")
+    (repo / "new.txt").write_text("new")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "new")
+    commit = git(repo, "rev-parse", "HEAD")
+    git(repo, "checkout", "-q", "main")
+    git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
+    clone = tmp_path / "clone"
+    git(tmp_path, "clone", "-q", "--depth=1", "--branch=main", f"file://{repo}", str(clone))
+    monkeypatch.setenv("GITHUB_SERVER_URL", f"file://{tmp_path}")
+    with code_of(clone, "shop", commit, "secret-token") as folder:
+        assert (folder / "new.txt").read_text() == "new"
+    assert "secret-token" not in (clone / ".git/config").read_text()
+    assert not folder.exists()

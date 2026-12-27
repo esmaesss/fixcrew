@@ -201,3 +201,13 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-117 | Test değişmesi gerekirse | `/fix` hiçbir mevcut testi değiştirmez, PR'da eklenenleri de. Gerekirse commit atmadan durur ve sorar. Kullanıcı kabul ederse `/fix-tests` yazar. (K-78) | Test değişikliğine her zaman insan izin versin. |
 | K-118 | Soruya cevap | Cevap `/fix` ile başlar, ör. `/fix 1`. Diğer yorumlar cevap sayılmaz. | Ekip içi konuşma yanlışlıkla iş başlatmasın. |
 | K-119 | Soruların sınırı | FixCrew'un `/fix` sırasında sorduğu sorular günlük düzeltme hakkından düşmez. Ayrı bir günlük sınırları vardır: repo başına 50, ayarlanabilir. `/ask` sınırlarından bağımsızdır. | Kod değişmeden hak harcanmasın, kota yine de korunsun. |
+
+## `/fix` kodlanırken eklenenler (2026-12-27; K-122 onaylandı, diğerleri Esma'nın onayını bekliyor)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-120 | Kanıt testinin kontrolü | Dedektif testinin gerçek sonucunu görür ve kilitlenmeden önce düzeltebilir. Şimdilik yalnızca `/fix`. | Ölçümde iki istekte kod doğru, test yanlıştı. |
+| K-121 | Belirsizlik kontrolü | Önce yalnızca istek ve yorumlar okunur, kod gösterilmez. | Kodu gören model "bu olmamış" gibi isteklerde tahmin edip kodu değiştirdi. |
+| K-122 | İkinci PR | Açık FixCrew PR'ı olan issue'da `ai-fix` yeni çalışma başlatmaz. | Aynı hataya iki düzeltme kafa karıştırır. |
+| K-123 | Plan onayı | `require_plan_approval` `/fix` için geçerli değildir. | İstek zaten yazma yetkili bir insanın talimatıdır; sonuç PR'da görünür. |
+| K-124 | Sıra | Aynı PR'a yazılan istekler `queue: max` ile sırada bekler. | Varsayılan ayarda üçüncü istek ikinciyi sessizce siliyor. |

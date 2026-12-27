@@ -29,6 +29,18 @@ from fixcrew.llm import ModelClient, load_keys
 from fixcrew.loop import Tool
 from fixcrew.models import FileEdit, Investigation, Issue, Plan
 from fixcrew.ports import ServiceError
+from fixcrew.pulls import (
+    GitError,
+    Pull,
+    approved_by,
+    as_issue,
+    branch_path,
+    code_of,
+    fix_request,
+    load_pull,
+    open_fix_of,
+    why_not,
+)
 from fixcrew.reader import RepoReader
 from fixcrew.review import review_changes
 from fixcrew.runners import choose_runner
@@ -39,7 +51,9 @@ FIX_LABEL = "ai-fix"
 ISSUE_ITSELF = 0  # Marks a question that is the issue and not one of its comments.
 APPROVED_LABEL = "ai-fix-approved"
 BOT = "github-actions[bot]"
-MARK = re.compile(r"<!-- fixcrew:(fix|ask|review) user=([\w\[\]-]+)(?: question=(\d+))? -->")
+MARK = re.compile(
+    r"<!-- fixcrew:(fix|ask|review|question) user=([\w\[\]-]+)(?: question=(\d+))? -->"
+)
 SAVED_PLAN = re.compile(r"<!-- fixcrew:plan ([\w+/=]+) -->")
 AGENTS = ("detective", "planner", "coder", "tester", "critic")
 MAX_COMMENT = 60_000
@@ -54,11 +68,16 @@ class GitHubError(Exception):
     """GitHub refused a request."""
 
 
+class Moved(Exception):
+    """The branch got another commit, or the pull request was closed, while FixCrew worked."""
+
+
 class GitHub:
     def __init__(
         self, repo: str, token: str, *, transport: httpx.BaseTransport | None = None
     ) -> None:
         self.repo = repo
+        self.token = token
         self._http = httpx.Client(
             base_url=os.environ.get("GITHUB_API_URL", "https://api.github.com"),
             headers={
@@ -111,9 +130,7 @@ class GitHub:
         except GitHubError:
             pass  # Somebody was faster.
 
-    def open_pull_request(
-        self, repo: Path, issue: Issue, edits: list[FileEdit], body: str, *, draft: bool, base: str
-    ) -> str:
+    def commit(self, repo: Path, edits: list[FileEdit], message: str) -> str:
         """Commit through the API, so nothing in the repo (such as a hook) can run here."""
         parent = _git(repo, "rev-parse", "HEAD")
         entries = []
@@ -131,10 +148,30 @@ class GitHub:
             "/git/trees",
             json={"base_tree": _git(repo, "rev-parse", "HEAD^{tree}"), "tree": entries},
         )["sha"]
+        data = {"message": message, "tree": tree, "parents": [parent]}
+        return self.call("POST", "/git/commits", json=data)["sha"]
+
+    def add_commit(self, repo: Path, pull: Pull, edits: list[FileEdit], message: str) -> str:
+        """Add one commit to the branch of a pull request, or raise Moved and change nothing."""
+        now = load_pull(self, pull.number, tries=1)
+        if not now.is_open or now.head != pull.head:
+            raise Moved
+        commit = self.commit(repo, edits, message)
+        try:
+            # Without force, GitHub refuses it if somebody was faster.
+            data = {"sha": commit, "force": False}
+            self.call("PATCH", branch_path(pull.branch), json=data)
+        except GitHubError as error:
+            if load_pull(self, pull.number, tries=1).head != pull.head:
+                raise Moved from error
+            raise
+        return commit
+
+    def open_pull_request(
+        self, repo: Path, issue: Issue, edits: list[FileEdit], body: str, *, draft: bool, base: str
+    ) -> str:
         title = f"[fixcrew] fix: {' '.join(issue.title.split())[:80]}"
-        commit = self.call(
-            "POST", "/git/commits", json={"message": title, "tree": tree, "parents": [parent]}
-        )["sha"]
+        commit = self.commit(repo, edits, title)
         branch = f"fixcrew/issue-{issue.number}-{commit[:7]}"
         self.call("POST", "/git/refs", json={"ref": f"refs/heads/{branch}", "sha": commit})
         try:
@@ -227,7 +264,14 @@ def live_comment(t: Texts, user: str, steps: list[Step], active: str) -> str:
     return "\n".join(lines)
 
 
-def explain(t: Texts, state: CrewState, fallbacks: list[str], link: Callable[[str], str]) -> str:
+def explain(
+    t: Texts,
+    state: CrewState,
+    fallbacks: list[str],
+    link: Callable[[str], str],
+    *,
+    request: bool = False,
+) -> str:
     """The explanation for people, used in the pull request and in the report."""
     parts = []
     investigation = state.get("investigation")
@@ -236,17 +280,20 @@ def explain(t: Texts, state: CrewState, fallbacks: list[str], link: Callable[[st
         places = " ".join(
             link(f"[{ref.path}:{ref.start_line}-{ref.end_line}]") for ref in diagnosis.evidence
         )
-        parts += [
-            f"### {t('Neden hata?', 'Why is it a bug?')}\n{safe(diagnosis.why_it_is_a_bug)}\n\n"
-            f"{places}",
-            f"### {t('Ne zaman ortaya çıkar?', 'When does it appear?')}\n"
-            f"{_list(diagnosis.trigger_scenarios)}",
-        ]
+        why = t("Neden hata?", "Why is it a bug?")
+        when = t("Ne zaman ortaya çıkar?", "When does it appear?")
+        if request:
+            why = t("İstek nasıl anlaşıldı?", "How was the request understood?")
+            when = t("Ne farklı olacak?", "What will be different?")
+        parts.append(f"### {why}\n{safe(diagnosis.why_it_is_a_bug)}\n\n{places}")
+        if investigation.decision != "keep_behaviour":
+            parts.append(f"### {when}\n{_list(diagnosis.trigger_scenarios)}")
     elif investigation:
         parts.append(f"### {t('Bulgular', 'Findings')}\n{safe(investigation.notes)}")
     if state["outcome"] in ("pull_request", "draft_pull_request"):
         why = state["patch"].explanation
-        parts.append(f"### {t('Düzeltme', 'The fix')}\n{safe(why.reasoning)}")
+        title = t("Ne değişti?", "What changed?") if request else t("Düzeltme", "The fix")
+        parts.append(f"### {title}\n{safe(why.reasoning)}")
         if why.pros:
             parts.append(f"**{t('Artıları', 'Pros')}**\n{_list(why.pros)}")
         if why.cons:
@@ -394,6 +441,54 @@ def build_index(
     return "Index: complete", changed
 
 
+class TestsFail(Exception):
+    """Tests of the pull request fail before FixCrew changes anything."""
+
+    __test__ = False  # The name must not make pytest look for tests in it.
+
+    def __init__(self, names: list[str]) -> None:
+        super().__init__(f"{len(names)} tests fail")
+        self.names = names
+
+
+def _word_to_the_person(t: Texts, decision: str) -> tuple[str, str]:
+    """The title and the next step, if a request ended without a change."""
+    nothing = t("Hiçbir şey değiştirmedim.", "I did not change anything.")
+    once_more = t(
+        "Cevabını isteğinle birlikte yaz: `/fix <isteğin>`",
+        "Write your answer together with your request: `/fix <your request>`",
+    )
+    smaller = t(
+        "Daha küçük bir istekle yeniden yazabilirsin: `/fix <isteğin>`",
+        "You can ask for a smaller change: `/fix <your request>`",
+    )
+    tests = t(
+        "`/fix` mevcut testleri değiştirmez. Test değişikliğine senin izin vermen için "
+        "`/fix-tests` hazırlanıyor. Şimdilik bu değişikliği testle birlikte elle yapman gerekir.",
+        "`/fix` does not change existing tests. `/fix-tests`, with which you can allow it, is "
+        "being prepared. For now, this change has to be made by hand together with the test.",
+    )
+    title, how = {
+        "tests_must_change": (
+            t("Mevcut bir testin de değişmesi gerekiyor", "An existing test has to change too"),
+            tests,
+        ),
+        "unclear": (t("İsteğini netleştirmem gerekiyor", "I need to ask you something"), once_more),
+        "too_big": (t("Bu istek tek seferde yapılamaz", "This is too big for one step"), smaller),
+        "already_done": (t("Kod bunu zaten yapıyor", "The code already does this"), ""),
+        "not_allowed": (
+            t("Buna izin verilmiyor", "This is not allowed"),
+            t(
+                "FixCrew `.github/` klasörünü, gizli dosyaları ve test ayarlarını değiştirmez. Bu "
+                "değişikliği elle yapman gerekir.",
+                "FixCrew does not change the folder `.github/`, secret files or test settings. "
+                "This has to be changed by hand.",
+            ),
+        ),
+    }[decision]
+    return title, f"{nothing} {how}".strip()
+
+
 class ActionRun:
     """Handle one GitHub event."""
 
@@ -443,6 +538,8 @@ class ActionRun:
             if question := asked_in(body):
                 asked = self.event["comment"]["id"]
                 return self._guard(user, lambda s: self._ask(user, question, asked, s), asks=True)
+            if asked_fix := fix_request(body):
+                return self._guard(user, lambda s: self._change(user, *asked_fix, s))
             if re.match(r"\s*/review(?!\S)", body):
                 return self._guard(user, lambda s: self._review(user, s))
         return "Nothing to do"
@@ -529,9 +626,9 @@ class ActionRun:
                 rank += 1
         return rank
 
-    def _open_index(self) -> RepoIndex:
+    def _open_index(self, repo: Path | None = None) -> RepoIndex:
         assert self._client is not None
-        index = open_index(self.repo, self.index_file)
+        index = open_index(repo or self.repo, self.index_file)
         index.embed(self._client, at_most=MAX_NEW_PIECES)
         return index
 
@@ -541,6 +638,21 @@ class ActionRun:
         t = Texts(is_turkish(f"{issue.title} {issue.body}"))
         if "pull_request" in data:
             return "Nothing to do: this is a pull request"
+        try:
+            url = open_fix_of(self.github, issue.number)
+        except (GitHubError, httpx.HTTPError):
+            url = ""  # A second pull request is better than no fix.
+        if url:
+            text = t(
+                f"Bu issue için zaten açık bir düzeltme var: {url}\n\nBir şeyin değişmesini "
+                "istiyorsan o PR'a `/fix <isteğin>` yaz. Baştan denemek istiyorsan önce o PR'ı "
+                "kapat, sonra etiketi yeniden ekle.",
+                f"There is already an open fix for this issue: {url}\n\nTo change something, "
+                "write `/fix <your request>` in that pull request. To start over, close it first "
+                "and then add the label again.",
+            )
+            self.github.comment(issue.number, f"**FixCrew**: {text}")
+            return "Stopped: there is an open pull request"
         approved = None
         if label == APPROVED_LABEL:
             approved = load_plan(self.github.pages(f"/issues/{issue.number}/comments"))
@@ -548,15 +660,55 @@ class ActionRun:
                 text = t("Onaylanacak bir plan bulamadım.", "There is no plan to approve.")
                 self.github.comment(issue.number, f"**FixCrew**: {text}")
                 return "Stopped: no plan"
+
+        def work(show: Callable[[str], None], on_step: Callable[[Step], None]) -> tuple[str, str]:
+            state, fallbacks = self._run_crew(
+                issue, self.repo, settings, approved=approved, on_start=show, on_step=on_step
+            )
+            line = f"{state['outcome']}: {state['reason']}"
+            return mark + self._finish_fix(t, issue, state, fallbacks), line
+
+        mark = f"<!-- fixcrew:fix user={user} -->\n"
+        return self._with_live_comment(t, user, label, settings, work)
+
+    def _run_crew(
+        self, issue: Issue, repo: Path, settings: Settings, **options: Any
+    ) -> tuple[CrewState, list[str]]:
+        runner = choose_runner(repo, settings)
+        with self.make_sandbox(repo, runner=runner) as sandbox:
+            if issue.request and (failing := sandbox.failing_tests()):
+                raise TestsFail(failing)
+            index = self._open_index(repo)
+            agents = self.make_agents(index, self._client, settings, runner=runner)
+            state = run_crew(issue, repo, agents, sandbox, settings, **options)
+        return state, agents.fallbacks()
+
+    def _with_live_comment(
+        self,
+        t: Texts,
+        user: str,
+        again: str,
+        settings: Settings,
+        work: Callable[[Callable[[str], None], Callable[[Step], None]], tuple[str, str]],
+    ) -> str:
+        """Run the crew behind one comment. `work` returns its final text and a line to log."""
         steps: list[Step] = []
-        working = working_mark(t, label)
+        working = working_mark(t, again)
 
         def live(active: str) -> str:
             return f"{live_comment(t, user, steps, active)}\n{working}"
 
-        status = self.github.comment(issue.number, live(""))
+        status = self.github.comment(self.issue_number, live(""))
         if self._rank_today(status, "fix") > settings.max_fixes_per_day:
             text = t("Bugünkü düzeltme sınırı doldu.", "The limit of fixes for today is reached.")
+            self.github.edit_comment(status, f"**FixCrew**: {text}")
+            return "Stopped: daily limit"
+        questions = self._rank_today(status, "question") if again == "/fix" else 0
+        if questions >= settings.max_fix_questions_per_day:
+            text = t(
+                "Bugün `/fix` için sorulabilecek soruların sınırı doldu. Yarın yeniden dene.",
+                "The limit of questions about `/fix` is reached for today. Try again tomorrow.",
+            )
             self.github.edit_comment(status, f"**FixCrew**: {text}")
             return "Stopped: daily limit"
 
@@ -572,16 +724,8 @@ class ActionRun:
 
         mark = f"<!-- fixcrew:fix user={user} -->\n"
         try:
-            index = self._open_index()
-            runner = choose_runner(self.repo, settings)
-            agents = self.make_agents(index, self._client, settings, runner=runner)
-            with self.make_sandbox(self.repo, runner=runner) as sandbox:
-                state = run_crew(
-                    issue, self.repo, agents, sandbox, settings,
-                    approved=approved, on_start=show, on_step=on_step,
-                )  # fmt: skip
-            body = self._finish_fix(t, issue, state, agents.fallbacks())
-        except (ServiceError, GitHubError, httpx.HTTPError) as error:
+            body, line = work(show, on_step)
+        except (ServiceError, GitHubError, GitError, httpx.HTTPError) as error:
             body = f"### {t('FixCrew durdu', 'FixCrew stopped')}\n{safe(str(error))}"
             self.github.edit_comment(status, mark + body)
             return f"Stopped: {type(error).__name__}"
@@ -589,8 +733,164 @@ class ActionRun:
             text = t("FixCrew beklenmedik bir hatayla durdu", "FixCrew stopped unexpectedly")
             self.github.edit_comment(status, f"{mark}### {text}\n{type(error).__name__}")
             raise
-        self.github.edit_comment(status, mark + body)
-        return f"{state['outcome']}: {state['reason']}"
+        self.github.edit_comment(status, body)
+        return line
+
+    def _change(self, user: str, request: str, tests_too: bool, settings: Settings) -> str:
+        """`/fix <request>`: add one tested commit to the branch of this pull request."""
+        t = Texts(is_turkish(f"{request} {self.item['title']} {self.item['body'] or ''}"))
+        default = self.event["repository"]["default_branch"]
+        pull = None
+        if "pull_request" not in self.item:
+            problem = t(
+                "`/fix` yalnızca bir PR'ın altında çalışır. Bu issue'yu düzeltmem için `ai-fix` "
+                "etiketini ekle.",
+                "`/fix` only works in a pull request. To let me fix this issue, add the label "
+                "`ai-fix`.",
+            )
+        elif tests_too:
+            problem = t(
+                "`/fix-tests` henüz hazır değil. `/fix` ise mevcut testleri değiştirmez.",
+                "`/fix-tests` is not ready yet. `/fix` does not change existing tests.",
+            )
+        elif not request:
+            problem = t(
+                "Ne değişsin? İsteğini aynı yoruma yaz, örneğin: `/fix sınır 150 olsun`",
+                "What should change? Write it in the same comment, for example: "
+                "`/fix make the limit 150`",
+            )
+        else:
+            try:
+                pull = load_pull(self.github, self.issue_number)
+            except (GitHubError, httpx.HTTPError) as error:
+                problem = t("Bu PR okunamadı: ", "This pull request could not be read: ")
+                problem += safe(str(error))
+            else:
+                problem = why_not(t, pull, default)
+        if problem or pull is None:
+            self.github.comment(self.issue_number, f"**FixCrew**: {problem}")
+            return "Stopped: /fix is not possible here"
+        asked = self.event["comment"]["id"]
+
+        def work(show: Callable[[str], None], on_step: Callable[[Step], None]) -> tuple[str, str]:
+            issue = as_issue(self.github, pull, request, asked)
+            with code_of(self.repo, self.github.repo, pull.head, self.github.token) as repo:
+                try:
+                    state, fallbacks = self._run_crew(
+                        issue, repo, settings, on_start=show, on_step=on_step
+                    )
+                except TestsFail as error:
+                    return self._tests_fail(t, user, error.names), "Stopped: failing tests"
+                body = self._finish_change(t, repo, pull, request, state, fallbacks)
+            kind = "question" if state["outcome"] == "question" else "fix"
+            line = f"{state['outcome']}: {state['reason']}"
+            return f"<!-- fixcrew:{kind} user={user} -->\n{body}", line
+
+        return self._with_live_comment(t, user, "/fix", settings, work)
+
+    @staticmethod
+    def _tests_fail(t: Texts, user: str, names: list[str]) -> str:
+        title = t("Değişiklik yapılmadı", "Nothing was changed")
+        text = t(
+            "Bu PR'da şu testler zaten geçmiyor. Bu durumda yeni değişikliğin bir şeyi bozup "
+            "bozmadığı güvenle anlaşılamaz. Önce bunları düzelt, sonra `/fix` isteğini tekrar yaz.",
+            "These tests of the pull request fail already, so nobody could tell whether a new "
+            "change breaks something. Fix them first, then write your `/fix` once more.",
+        )
+        listed = _list([f"`{name}`" for name in names[:20]])
+        return f"<!-- fixcrew:question user={user} -->\n### {title}\n{text}\n\n{listed}"
+
+    def _finish_change(
+        self,
+        t: Texts,
+        repo: Path,
+        pull: Pull,
+        request: str,
+        state: CrewState,
+        fallbacks: list[str],
+    ) -> str:
+        def link(text: str) -> str:
+            return with_links(text, self.github.repo, pull.head)
+
+        found = state.get("investigation")
+        if state["outcome"] == "question":
+            assert found is not None
+            title, how = _word_to_the_person(t, found.decision)
+            places = " ".join(
+                link(f"[{ref.path}:{ref.start_line}-{ref.end_line}]") for ref in found.places
+            )
+            parts = [f"### {title}\n{link(safe(found.notes))}", places, how]
+            return "\n\n".join(part for part in parts if part)
+        text = explain(t, state, fallbacks, link, request=True)
+        if state["outcome"] != "pull_request":
+            title = t("Değişiklik yapılmadı", "Nothing was changed")
+            hint = ""
+            if (tests := state.get("tests")) and tests.broken:
+                hint = t(
+                    "Aşağıdaki testler değişiklikten sonra geçmedi. Bu testler eski davranışı "
+                    "bekliyor olabilir. `/fix` mevcut testleri değiştirmez.",
+                    "The tests below did not pass after the change. They may expect the old "
+                    "behaviour. `/fix` does not change existing tests.",
+                )
+                hint += "\n\n" + _list([f"`{name}`" for name in tests.broken[:20]]) + "\n\n"
+            return f"### {title}\n{safe(state['reason'])}\n\n{hint}{text}"
+        assert found is not None
+        proof = found.proof_test
+        edits = [*state["patch"].edits, *([proof] if proof else [])]
+        subject = found.diagnosis.title if found.diagnosis else request
+        try:
+            commit = self.github.add_commit(
+                repo, pull, edits, f"[fixcrew] {' '.join(subject.split())[:80]}"
+            )
+        except Moved:
+            title = t("Değişiklik eklenmedi", "The change was not added")
+            why = t(
+                "Ben çalışırken bu PR'a yeni bir commit eklendi ya da PR kapatıldı. Kimsenin işi "
+                "kaybolmasın diye hiçbir şey yazmadım. İsteğin hâlâ geçerliyse `/fix` ile tekrar "
+                "yaz.",
+                "While I worked, this pull request got a new commit or was closed. I wrote "
+                "nothing, so that no work is lost. If you still want the change, write your "
+                "`/fix` once more.",
+            )
+            return f"### {title}\n{why}"
+        title = t("Değişiklik eklendi", "The change was added")
+        only = t("Yalnızca bu değişikliği gör", "See only this change")
+        page = f"https://github.com/{self.github.repo}/pull/{pull.number}/commits/{commit}"
+        return f"### {title}\n[{only}]({page})\n\n{self._notes(t, repo, pull)}{text}"
+
+    def _notes(self, t: Texts, repo: Path, pull: Pull) -> str:
+        """What a person should know before merging."""
+        notes = []
+        try:
+            approved = approved_by(self.github, pull.number)
+        except (GitHubError, httpx.HTTPError):
+            approved = []  # The commit is already there. This is only an extra.
+        if approved:
+            names = ", ".join(f"`{name}`" for name in approved)
+            notes.append(
+                t(
+                    f"Bu PR onaylandıktan sonra değişti (onaylayan: {names}). Yeni kısma yeniden "
+                    "bakılması iyi olur.",
+                    f"This pull request changed after it was approved by {names}. The new part "
+                    "should be looked at again.",
+                )
+            )
+        folder = repo / ".github" / "workflows"
+        others = [
+            file.name
+            for file in (folder.iterdir() if folder.is_dir() else ())
+            if file.suffix in (".yml", ".yaml") and file.name != "fixcrew.yml"
+        ]
+        if others:
+            notes.append(
+                t(
+                    "GitHub, FixCrew'un commit'i için diğer workflow'ları başlatmaz. Çalışmaları "
+                    "gerekiyorsa PR'ı kapatıp yeniden aç.",
+                    "GitHub does not start your other workflows for a commit by FixCrew. If you "
+                    "need them, close the pull request and open it again.",
+                )
+            )
+        return "".join(f"> {note}\n\n" for note in notes)
 
     def _finish_fix(self, t: Texts, issue: Issue, state: CrewState, fallbacks: list[str]) -> str:
         commit = _git(self.repo, "rev-parse", "HEAD")

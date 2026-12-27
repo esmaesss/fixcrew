@@ -27,7 +27,13 @@ LABELS = {"ai-fix": "1f883d", "ai-fix-approved": "0969da"}
 KEYS = ("NVIDIA_API_KEY", "GEMINI_API_KEY")
 # Fingerprints of the files we published before, to tell "old" from "changed by the user".
 OLD_WORKFLOWS: frozenset[str] = frozenset(
-    {"4d2d8988f0d97d11", "62943d9f6525670f", "9531c653c0faef75", "a37895eff60a4462"}
+    {
+        "4d2d8988f0d97d11",
+        "62943d9f6525670f",
+        "9531c653c0faef75",
+        "a37895eff60a4462",
+        "5bed999093debffd",
+    }
 )
 BRANCHES = re.compile(r"^([ \t]+branches:).*$", re.M)
 FAILED = {"failure", "startup_failure", "timed_out"}

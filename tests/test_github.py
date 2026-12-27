@@ -22,6 +22,10 @@ class FakeGitHub:
         self.comments = []
         self.calls = []
         self.pulls_allowed = True
+        self.open_pulls = []
+        self.pull = {}  # The one that `/fix` is about.
+        self.reviews = []
+        self.moved_to = None  # Somebody else's commit, which appears before ours.
 
     def add(self, body, user, day="2026-12-25"):
         comment = {
@@ -42,6 +46,8 @@ class FakeGitHub:
             if level is None:
                 return httpx.Response(404, json={"message": "Not Found"})
             return httpx.Response(200, json={"permission": level})
+        if path.startswith("/pulls/7"):
+            return self.about_pull(path.removeprefix("/pulls/7"))
         if path.endswith("/comments"):
             if request.method == "GET":
                 return httpx.Response(200, json=self.comments)
@@ -49,13 +55,37 @@ class FakeGitHub:
         if path.startswith("/issues/comments/"):
             self.comments[int(path.split("/")[-1]) - 1]["body"] = data["body"]
             return httpx.Response(200, json={})
+        if path.startswith("/git/refs/heads/"):
+            if self.moved_to:
+                self.pull["head"]["sha"] = self.moved_to
+                return httpx.Response(422, json={"message": "Update is not a fast forward"})
+            return httpx.Response(200, json={})
         if path.startswith("/git/"):
             return httpx.Response(201, json={"sha": "abcdef1234567890"})
+        if path == "/pulls" and request.method == "GET":
+            return httpx.Response(200, json=self.open_pulls)
         if path == "/pulls":
             if not self.pulls_allowed:
                 return httpx.Response(403, json={"message": "not permitted"})
             return httpx.Response(201, json={"html_url": "https://github.com/me/shop/pull/9"})
         return httpx.Response(200, json=[])
+
+    def about_pull(self, path):
+        if path == "/files":
+            patch = "+++ LIMIT = 100"
+            names = ("shop/cart.py", ".env")
+            files = [{"filename": name, "status": "modified", "patch": patch} for name in names]
+            return httpx.Response(200, json=files)
+        if path == "/comments":
+            comment = {
+                "created_at": "2026-12-25T07:00:00Z",
+                "user": {"login": "dev"},
+                "path": "shop/cart.py",
+                "line": 16,
+                "body": "Why this limit?",
+            }
+            return httpx.Response(200, json=[comment])
+        return httpx.Response(200, json=self.reviews if path == "/reviews" else self.pull)
 
     def sent(self, path):
         return [data for method, called, data in self.calls if called == path and method == "POST"]
@@ -142,6 +172,21 @@ def test_private_repo_needs_permission_in_the_settings(act, server, repo):  # no
     assert "allow_private: true" in server.comments[0]["body"]
     (repo / ".fixcrew.yml").write_text("allow_private: true\n")
     assert act(label="ai-fix", private=True).startswith("pull_request")
+
+
+def test_an_open_fix_is_not_repeated(act, server):
+    def pull(branch, home="me/shop"):
+        head = {"ref": branch, "repo": {"full_name": home} if home else None}
+        return {"head": head, "html_url": "https://github.com/me/shop/pull/3"}
+
+    server.open_pulls = [pull("fixcrew/issue-7-abc", "you/shop"), pull("fixcrew/issue-70-abc")]
+    server.open_pulls.append(pull("fixcrew/issue-7-abc", None))
+    assert act(label="ai-fix").startswith("pull_request")
+    server.open_pulls.append(pull("fixcrew/issue-7-abc"))
+    assert act(label="ai-fix") == "Stopped: there is an open pull request"
+    body = server.comments[-1]["body"]
+    assert "/pull/3" in body and "`/fix <" in body and "fixcrew:fix" not in body
+    assert ("DELETE", "/issues/7/labels/ai-fix", None) in server.calls
 
 
 def test_plan_waits_for_approval(act, server, repo):  # noqa: F811

@@ -24,8 +24,13 @@ from fixcrew.patching import PatchError, describe_edits
 from fixcrew.ports import Agents, Sandbox, ServiceError
 from fixcrew.rules import check_patch, is_test_file
 
-Outcome = Literal["pull_request", "draft_pull_request", "awaiting_plan_approval", "report"]
+Outcome = Literal[
+    "pull_request", "draft_pull_request", "awaiting_plan_approval", "question", "report"
+]
+# The Detective may end a request with a word to the person instead of a change.
+MAY_CHANGE = ("fix_bug", "change_behaviour", "keep_behaviour")
 
+PROOF_CORRECTIONS = 2
 REPLAN_AFTER = 2  # Failed attempts before the Planner gets one chance to change the plan.
 
 
@@ -125,21 +130,33 @@ def run_crew(
     def memory(state: CrewState) -> CoderMemory:
         return CoderMemory.from_failures(state.get("failures", []))
 
+    def confirm(proof: FileEdit) -> CheckResult:
+        if problems := _proof_problems(repo, proof, settings):
+            return CheckResult(passed=False, details="; ".join(problems))
+        return sandbox.confirm_bug(proof)
+
     def detective(state: CrewState) -> dict[str, Any]:
         since = clock()
         reply = agents.investigate(state["issue"])
-        found = reply.value
+        found, tokens = reply.value, reply.tokens
         proven, result = False, "bug not proven"
+        if found.decision not in MAY_CHANGE:
+            result = found.decision.replace("_", " ")
+        elif found.decision == "keep_behaviour":
+            result = "behaviour stays the same"
         if found.proof_test:
-            problems = _proof_problems(repo, found.proof_test, settings)
-            check = (
-                CheckResult(passed=False, details="; ".join(problems))
-                if problems
-                else sandbox.confirm_bug(found.proof_test)
-            )
+            check = confirm(found.proof_test)
+            # Later nobody may change this test, so a mistake in it must be found now.
+            for _ in range(PROOF_CORRECTIONS if state["issue"].request else 0):
+                checked = agents.check_proof(state["issue"], found, check)
+                tokens += checked.tokens
+                if checked.value is None:
+                    break
+                found = found.model_copy(update={"proof_test": checked.value})
+                check = confirm(checked.value)
             proven = check.passed
             if proven:
-                result = "bug proven"
+                result = "test fails as expected" if state["issue"].request else "bug proven"
             else:
                 # Drop the test: it shows nothing and must not end up in a pull request.
                 notes = f"{found.notes}\nThe proof test was not accepted: {check.details}"
@@ -147,7 +164,7 @@ def run_crew(
         return {
             "investigation": found,
             "proven": proven,
-            **log("detective", result, reply.tokens, since),
+            **log("detective", result, tokens, since),
         }
 
     def planner(state: CrewState) -> dict[str, Any]:
@@ -245,14 +262,23 @@ def run_crew(
     def after_detective(state: CrewState) -> str:
         if must_stop(state):
             return "finish"
-        may_continue = state["proven"] or (
-            settings.unproven_fix == "draft_pr" and state["investigation"].diagnosis is not None
+        found = state["investigation"]
+        may_continue = (
+            state["proven"]
+            or (found.decision == "keep_behaviour" and found.diagnosis is not None)
+            or (
+                found.decision == "fix_bug"
+                and settings.unproven_fix == "draft_pr"
+                and found.diagnosis is not None
+            )
         )
         return "planner" if may_continue else "finish"
 
     def after_planner(state: CrewState) -> str:
         # A changed plan needs approval too, not only the first one.
-        return "finish" if must_stop(state) or settings.require_plan_approval else "coder"
+        # A request for a pull request is the instruction of a person, so it does not wait.
+        waits = settings.require_plan_approval and not state["issue"].request
+        return "finish" if must_stop(state) or waits else "coder"
 
     def after_check(next_node: str) -> Callable[[CrewState], str]:
         def route(state: CrewState) -> str:
@@ -274,8 +300,11 @@ def run_crew(
         if "error" in state:
             return {"outcome": "report", "reason": state["error"]}
         last_agent = state["steps"][-1].agent
+        decision = state["investigation"].decision
+        if decision not in MAY_CHANGE:
+            return {"outcome": "question", "reason": decision}
         if last_agent == "critic" and state["passed"]:
-            if state["proven"]:
+            if state["proven"] or decision == "keep_behaviour":
                 return {"outcome": "pull_request", "reason": "Tests passed and critic approved"}
             return {
                 "outcome": "draft_pull_request",
@@ -284,7 +313,8 @@ def run_crew(
         if limit := limit_reached(state):
             return {"outcome": "report", "reason": limit}
         if last_agent == "detective":
-            return {"outcome": "report", "reason": "The bug could not be proven with a test"}
+            what = "change" if state["issue"].request else "bug"
+            return {"outcome": "report", "reason": f"The {what} could not be proven with a test"}
         if last_agent == "planner":
             return {"outcome": "awaiting_plan_approval", "reason": "The plan needs approval"}
         return {"outcome": "report", "reason": f"No working fix in {state['attempts']} attempts"}
