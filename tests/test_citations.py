@@ -114,3 +114,31 @@ def test_strange_text_is_handled_quickly(piece):
     tidy(text, check)
     assert outside_code(text, lambda part: part) == text
     assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[docs](https://example.com/guide#setup)",
+        "See https://medium.com/@dev/post#top.",
+        "(https://github.com/o/r/blob/c/a.py#L3)",
+    ],
+)
+def test_addresses_keep_working(text):
+    assert safe(text) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["https://@dev", "https://example.com @dev", "(https://a.com/)@dev", "x-https://a.com/@dev",
+     "https://a.com/<b>@dev", "https://a.com@dev"],
+)  # fmt: skip
+def test_an_address_cannot_hide_a_ping(text):
+    assert "@dev" not in safe(text)
+
+
+def test_a_copied_github_link_becomes_a_clean_one():
+    """From a real answer: the model copied the link of the earlier answer with its old commit."""
+    old = "https://github.com/o/r/blob/f02d06f/src/a.py#L12-L18"
+    text = with_links(safe(cleaned(f"Order [src/a.py:12-18]({old}):")), "o/r", "c")
+    assert text == "Order [`src/a.py:12-18`](https://github.com/o/r/blob/c/src/a.py#L12-L18):"
