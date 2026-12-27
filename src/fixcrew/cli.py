@@ -224,7 +224,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     web = commands.add_parser("web", help="open the dashboard on this computer")
     web.add_argument("--repo", type=Path, default=Path("."), help="path of the repo")
     web.add_argument("--port", type=int, default=8765)
-    commands.add_parser("action", help="used by the GitHub Action")
+    action = commands.add_parser("action", help="used by the GitHub Action")
+    action.add_argument("--finish", action="store_true", help="close the comment of a stopped run")
     args = parser.parse_args(argv)
 
     if args.command == "demo":
@@ -233,7 +234,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "action":
         from fixcrew.github import run_action
 
-        return run_action()
+        return run_action(finish=args.finish)
 
     if not args.repo.is_dir():
         print(f"Error: {args.repo} is not a folder", file=sys.stderr)

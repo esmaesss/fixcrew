@@ -41,3 +41,11 @@ runs:
         GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
       run: '"$RUNNER_TEMP/fixcrew/bin/fixcrew" action'
+    # Also after a cancelled or timed-out run: its comment must not say "working" forever.
+    - if: always()
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        fixcrew="$RUNNER_TEMP/fixcrew/bin/fixcrew"
+        if [ -x "$fixcrew" ]; then "$fixcrew" action --finish; fi

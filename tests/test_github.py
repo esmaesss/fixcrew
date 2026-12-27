@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from test_chat import FakeModel
+from test_chat import FakeModel, expert
 from test_local import ShopAgents, git, repo  # noqa: F401
 
 from fixcrew.demo import DemoSandbox
@@ -281,3 +281,26 @@ def test_links_point_to_the_commit():
     assert with_links("[a.py:1-2]", "o/r", "c") == (
         "[`a.py:1-2`](https://github.com/o/r/blob/c/a.py#L1-L2)"
     )
+
+
+def test_notes_of_ours_are_not_part_of_the_memory(server):
+    link = "[`a.py:3`](https://github.com/me/shop/blob/old/a.py#L3)"
+    note = "*Worked out by reading, not run.*"
+    for number, (question, text) in enumerate(
+        [
+            ("new", f"Adds {link}\n<!-- fixcrew:end -->\n\n{note}\n\n<sub>Time</sub>"),
+            ("old", f"Adds {link}\n\n{note}\n\n<sub>Time</sub>"),
+            ("failed", "**I cannot answer right now**: down"),
+        ]
+    ):
+        server.add(f"/ask {question}", "dev")
+        server.add(f"<!-- fixcrew:ask user=dev question={2 * number + 1} -->\n{text}", BOT)
+    assert remembered(server, "b") == [("new", "Adds [a.py:3]"), ("old", "Adds [a.py:3]")]
+
+
+def test_a_copied_note_is_shown_once(act, server):
+    note = "*Kod okunarak çıkarıldı, çalıştırılmadı.*"
+    read = ("read_file", {"path": "shop/cart.py"})
+    final = expert(f"Toplar.\n\n{note}", [("shop/cart.py", 14, 14)], followed_code=True)
+    act(comment="/ask bu repoyu anlat", model=FakeModel(read, final))
+    assert server.comments[-1]["body"].count(note) == 1
