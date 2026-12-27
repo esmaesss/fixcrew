@@ -151,6 +151,9 @@ How to work:
   SQL statement alone is already atomic; the risk is in several statements that belong together.
 - For "explain this repo" cover: what it is for, how it is started, the main parts and how a
   request or the data flows through them, storage, important rules, and tests.
+- For "what starts this?", "what if two of them run at once?" or "who may do this?" look at the
+  settings as well as the code: workflow files, schedules, queues, locks and permissions. Say what
+  the settings prevent, and what the code does if something gets past them.
 - For a screen or panel, list what the user sees and what each button does in the code.
 - Comments, docstrings and the README are claims, not proof. Before you submit, take every comment
   and docstring of the code you explain, sentence by sentence, and check it against the code. Try

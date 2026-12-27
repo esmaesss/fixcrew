@@ -21,6 +21,7 @@ from fixcrew.llm import ModelClient
 from fixcrew.parsing import Chunk, Fact, Symbol, parse_file
 from fixcrew.ports import ServiceError
 from fixcrew.reader import LANGUAGES, RepoReader
+from fixcrew.workflows import workflow_summary
 
 VERSION = "4"  # Change this when the parser or the tables change: old indexes are rebuilt.
 EMBED_BATCH = 48
@@ -394,6 +395,8 @@ class RepoIndex:
         }  # fmt: skip
         starts = [path for path in reader.files if path.split("/")[-1].lower() in manifests]
         parts.append("Entry points and manifests: " + ", ".join(starts[:25]))
+        if workflows := workflow_summary(reader):
+            parts.append(f"GitHub Actions (read the file before you cite it):\n{workflows}")
         routes = self.facts("route", limit=60)
         if routes:
             parts.append("Routes:")

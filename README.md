@@ -177,9 +177,11 @@ check looks for required facts, the expected way and evidence from the right fil
   Guide is told to compare comments with the code, yet it reported this in only 2 of 5 answers.
 - The prompts were improved with this same shop, so expect less on your own repo. On FixCrew's own
   code we asked 9 new questions and read the answers. Most were right. One answered a message of the
-  program instead of the question, which is fixed. One is **still wrong**: asked what happens when
-  two people add the label at the same time, the Guide overlooks the `concurrency` rule in the
-  workflow file and says that two runs would start. Check the cited lines before you rely on an
+  program instead of the question, which is fixed. One was
+  wrong: asked what happens when two people add the label at the same time, the Guide said that two
+  runs would start at once. Now code lists the rules of the workflow files for it. In 4 of 4 answers
+  it then said that the second run waits, before in 2 of 4; one of the 4 was still wrong about what
+  the second run does. Check the cited lines before you rely on an
   answer, above all when it says that something is missing.
 
 ```bash
