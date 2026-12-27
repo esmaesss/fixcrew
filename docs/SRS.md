@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-116, FR-67 ile FR-96). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-119, FR-67 ile FR-99). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -195,6 +195,9 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-76** Belirsiz istekte model tahmin etmez, seçenekli tek bir soru sorar. (K-84)
 - **FR-77** Hesap içeren davranış değişikliğinde sınır değerleri test edilir. (K-85)
 - **FR-78** FixCrew sonuç yorumunda en fazla 2-3 adım önerir. Öneriler PR'ın durumundan kodla seçilir ve kabul edilmeden uygulanmaz. (K-90, K-92, K-93)
+- **FR-97** `/fix` sırasında mevcut bir testin değişmesi gerekirse commit atılmaz; hangi testin neden değişeceği gösterilir ve `/fix-tests` ile izin istenir. (K-117)
+- **FR-98** FixCrew'un sorusuna verilen cevap `/fix` ile başlar. (K-118)
+- **FR-99** `/fix` sırasında sorulan sorular düzeltme hakkından düşmez; ayrı sınırları repo başına günde 50'dir. (K-119)
 - **FR-79** Her `/fix` sonucu, revert commit'iyle geri alınabilir. (K-94)
 - **FR-80** Çakışma çözümü testlerden geçerse PR'ın dalına eklenir; taraflar çelişiyorsa kullanıcıya sorulur. (K-95)
 
