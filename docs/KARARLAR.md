@@ -181,3 +181,9 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | No | Konu | Karar | Neden |
 |---|---|---|---|
 | K-114 | İptal, süre dolması, çökme | Son bir temizlik adımı yorumu "Yarıda kaldı" yapar; tamamlanmış cevaba dokunmaz. Makine çökerse sonraki çalışma düzeltir. Günlük hak geri verilmez. | Kullanıcı gelmeyecek bir cevabı beklemesin; başlatıp iptal ederek sınır aşılmasın. |
+
+## Saklanan indeks (K-115 2026-12-27'de onaylandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-115 | İndeksin GitHub'da saklanması | `push` ile çalışan ayrı bir iş hazırlar ve saklar, diğer işler okur. Soru işine `cache-mode: write` verilmez. | GitHub Haziran 2026'dan beri yorum ve issue'yla başlayan işlere yazma izni vermiyor; bunu geri açmak güvenlik riskidir. Ücretsiz kota dakikada 100, günde 1000 parça olduğu için orta boy repoda anlamla arama hiç hazırlanamıyordu. |

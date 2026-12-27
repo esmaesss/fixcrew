@@ -9,20 +9,22 @@ import os
 import re
 import sqlite3
 import threading
+import time
 from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import numpy as np
 
 from fixcrew.llm import ModelClient
 from fixcrew.parsing import Chunk, Fact, Symbol, parse_file
 from fixcrew.ports import ServiceError
-from fixcrew.reader import RepoReader
+from fixcrew.reader import LANGUAGES, RepoReader
 
 VERSION = "4"  # Change this when the parser or the tables change: old indexes are rebuilt.
 EMBED_BATCH = 48
+QUOTA_WINDOW = 61  # Seconds. The free quota of Gemini counts texts per minute.
 EMBED_CHARS = 5000
 
 SCHEMA = """
@@ -53,6 +55,13 @@ def split_words(text: str) -> str:
     return f"{text}\n{parts}" if parts != text else text
 
 
+def _later(path: str) -> int:
+    """The daily quota can end before the work does, so the code itself comes first."""
+    if PurePosixPath(path).suffix.lower() not in LANGUAGES:
+        return 2
+    return int(bool(re.search(r"(^|[/_.])(tests?|spec|__tests__)([/_.]|$)", path)))
+
+
 class RepoIndex:
     def __init__(self, reader: RepoReader, *, database: Path | None = None) -> None:
         self.reader = reader
@@ -66,6 +75,7 @@ class RepoIndex:
         )
         self._matrix: tuple[str, list[int], np.ndarray] | None = None
         self.semantic_note = "not built yet"
+        self.updated = False  # Whether files changed since this index was opened.
         with self._writing():
             if self._version() != VERSION:
                 tables = ("meta", "files", "symbols", "facts", "chunks", "words", "vectors")
@@ -119,6 +129,7 @@ class RepoIndex:
                 self._add(path, current[path])
         if changed or removed:
             self._matrix = None
+            self.updated = True
         return len(changed) + len(removed)
 
     def _forget(self, path: str) -> None:
@@ -167,19 +178,86 @@ class RepoIndex:
                  split_words(chunk.text)),
             )  # fmt: skip
 
+    def _missing(self) -> int:
+        """How many pieces have no meaning vector yet."""
+        return self._all(
+            "SELECT count(DISTINCT digest) FROM chunks WHERE digest NOT IN (SELECT digest FROM "
+            "vectors WHERE model = (SELECT value FROM meta WHERE key='embedding'))"
+        )[0][0]
+
+    def fingerprint(self) -> tuple:
+        """Differs if meaning vectors were added or removed."""
+        return self._all("SELECT count(*), coalesce(sum(rowid), 0) FROM vectors")[0]
+
+    def compact(self) -> int:
+        """Forget the vectors of code that is gone, so that a stored index does not only grow."""
+        with self._writing():
+            gone = self._db.execute(
+                "DELETE FROM vectors WHERE digest NOT IN (SELECT digest FROM chunks)"
+            ).rowcount
+        if gone:
+            with self._lock:
+                self._db.execute("VACUUM")
+        return gone
+
+    def embed_patiently(
+        self,
+        client: ModelClient,
+        *,
+        seconds: float,
+        say: Callable[[str], None] = lambda line: None,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> int:
+        """Like `embed`, but wait whenever a quota is used up. Returns how many are missing."""
+        end = clock() + seconds
+        batch = EMBED_BATCH
+        failures = 0  # In a row, without any progress.
+        left = self._missing()
+        while not self.embed(client, batch=batch, keep_going=lambda: clock() < end):
+            before, left = left, self._missing()
+            if left < before:
+                failures = 0
+            else:
+                failures += 1
+                batch = max(4, batch // 2)  # Perhaps so much text at once is the problem.
+            out_of_time = clock() + QUOTA_WINDOW >= end
+            if failures == 5 or out_of_time or "daily quota" in self.semantic_note:
+                break
+            say(f"{left} pieces left, waiting for the quota")
+            sleep(QUOTA_WINDOW)
+        return self._missing()
+
     def embed(
-        self, client: ModelClient, progress: Callable[[int, int], None] = lambda done, total: None
+        self,
+        client: ModelClient,
+        progress: Callable[[int, int], None] = lambda done, total: None,
+        *,
+        at_most: int | None = None,
+        batch: int = EMBED_BATCH,
+        keep_going: Callable[[], bool] = lambda: True,
     ) -> bool:
-        """Add meaning vectors for new pieces. The index still works if this fails."""
+        """Add meaning vectors for new pieces. The index still works if this fails.
+
+        With more than `at_most` new pieces nothing is sent. Then the quota is left for questions.
+        """
         chunks = self._all("SELECT digest, path, name, text FROM chunks GROUP BY digest")
         row = self._all("SELECT value FROM meta WHERE key='embedding'")
         model = row[0][0] if row else None
         have = {d for (d,) in self._all("SELECT digest FROM vectors WHERE model=?", model or "")}
-        missing = [item for item in chunks if item[0] not in have]
+        missing = sorted(
+            (item for item in chunks if item[0] not in have), key=lambda item: _later(item[1])
+        )
+        if at_most is not None and len(missing) > at_most:
+            self.semantic_note = f"incomplete: {len(missing)} of {len(chunks)} pieces are missing"
+            return False
         try:
-            for start in range(0, len(missing), EMBED_BATCH):
-                batch = missing[start : start + EMBED_BATCH]
-                texts = [f"{path} {name}\n{text}"[:EMBED_CHARS] for _, path, name, text in batch]
+            for start in range(0, len(missing), batch):
+                if not keep_going():
+                    self.semantic_note = "incomplete: out of time"
+                    return False
+                part = missing[start : start + batch]
+                texts = [f"{path} {name}\n{text}"[:EMBED_CHARS] for _, path, name, text in part]
                 vectors, used = client.embed(texts, model=model)
                 model = used
                 with self._writing():
@@ -188,11 +266,11 @@ class RepoIndex:
                         "INSERT OR REPLACE INTO vectors VALUES(?, ?, ?)",
                         [
                             (item[0], used, np.asarray(vector, dtype=np.float32).tobytes())
-                            for item, vector in zip(batch, vectors, strict=True)
+                            for item, vector in zip(part, vectors, strict=True)
                         ],
                     )
                 self._matrix = None
-                progress(min(start + EMBED_BATCH, len(missing)), len(missing))
+                progress(min(start + batch, len(missing)), len(missing))
         except ServiceError as error:
             self.semantic_note = f"incomplete: {error}"
             return False

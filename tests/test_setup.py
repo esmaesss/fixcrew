@@ -8,6 +8,7 @@ from urllib.parse import unquote
 
 import httpx
 import pytest
+import yaml
 from test_chat import SHOP
 
 from fixcrew import cli
@@ -16,8 +17,10 @@ from fixcrew.doctor import (
     WORKFLOW_PATH,
     examine,
     fingerprint,
+    indexes,
     inspect,
     report,
+    workflow_for,
     workflow_kind,
     workflow_template,
 )
@@ -198,6 +201,21 @@ def test_kinds_of_workflow_files():
     assert workflow_kind(template.replace("\n", "  \r\n") + "\n\n") == "current"
     assert workflow_kind(template.replace("fixcrew@main", "fixcrew@v1")) == "current"
     assert workflow_kind(template + "# mine") == "changed"
+
+
+@pytest.mark.parametrize("branch", ["main", "master", "develop", "release/2.x"])
+def test_workflow_names_the_default_branch(branch):
+    text = workflow_for(branch)
+    assert indexes(text, branch) and workflow_kind(text) == "current"
+    assert branch in yaml.safe_load(text)[True]["push"]["branches"]  # YAML reads "on" as true.
+    assert (text == workflow_template()) == (branch in ("main", "master"))
+
+
+def test_doctor_notices_that_the_branch_is_not_indexed(check):
+    gh = FakeGh().ready()
+    gh.files[WORKFLOW_PATH] = workflow_for("develop")
+    _, text = check(gh)
+    assert "does not name `main`" in text
 
 
 def test_every_published_workflow_is_known():

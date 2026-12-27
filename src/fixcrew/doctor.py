@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -26,8 +27,9 @@ LABELS = {"ai-fix": "1f883d", "ai-fix-approved": "0969da"}
 KEYS = ("NVIDIA_API_KEY", "GEMINI_API_KEY")
 # Fingerprints of the files we published before, to tell "old" from "changed by the user".
 OLD_WORKFLOWS: frozenset[str] = frozenset(
-    {"4d2d8988f0d97d11", "62943d9f6525670f", "9531c653c0faef75"}
+    {"4d2d8988f0d97d11", "62943d9f6525670f", "9531c653c0faef75", "a37895eff60a4462"}
 )
+BRANCHES = re.compile(r"^([ \t]+branches:).*$", re.M)
 FAILED = {"failure", "startup_failure", "timed_out"}
 
 WorkflowKind = Literal["missing", "current", "outdated", "changed"]
@@ -37,8 +39,21 @@ def workflow_template() -> str:
     return (resources.files("fixcrew") / "templates" / "fixcrew.yml").read_text("utf-8")
 
 
+def workflow_for(branch: str) -> str:
+    """Our workflow file for a repo with this default branch."""
+    text = workflow_template()
+    return text if indexes(text, branch) else BRANCHES.sub(rf"\1 {json.dumps([branch])}", text)
+
+
+def indexes(text: str, branch: str) -> bool:
+    """Whether a push to this branch updates the index."""
+    line = BRANCHES.search(text)
+    return bool(line) and branch in re.findall(r"[^\s\[\],\"']+", line[0].split(":", 1)[1])
+
+
 def fingerprint(text: str) -> str:
-    """Equal for files that differ only in line endings, spaces at line ends or the version."""
+    """Equal for files that differ only in line ends, the version or the branch to index."""
+    text = BRANCHES.sub(r"\1", text)
     text = re.sub(rf"(uses:\s*{ACTION})@\S+", r"\1", text)
     lines = "\n".join(line.rstrip() for line in text.strip().splitlines())
     return hashlib.sha256(lines.encode()).hexdigest()[:16]
@@ -289,6 +304,15 @@ def _examine_workflow(facts: Facts, t: Texts, add: Callable[..., None], run_init
         return
     if kind == "missing" and not facts.misplaced:
         add("problem", t("Workflow dosyası yok.", "The workflow file is missing."), run_init)
+    elif kind == "current" and not indexes(facts.workflow or "", facts.branch):
+        add(
+            "warning",
+            t(
+                f"Arama indeksi hazırlanmaz: workflow dosyasında `{facts.branch}` branch'i yok.",
+                f"The search index is not built: the workflow file does not name `{facts.branch}`.",
+            ),
+            run_init,
+        )
     elif kind == "current":
         add("ok", t(f"Workflow dosyası güncel: {path}", f"The workflow file is up to date: {path}"))
     elif kind == "outdated":
