@@ -19,6 +19,7 @@ import httpx
 
 from fixcrew.agents import ModelAgents
 from fixcrew.chat import RepoChat
+from fixcrew.citations import outside_code
 from fixcrew.config import ConfigError, Settings, load_settings
 from fixcrew.crew import ApprovedPlan, CrewState, Step, run_crew
 from fixcrew.index import RepoIndex, cache_folder
@@ -159,11 +160,7 @@ def safe(text: str) -> str:
     """Model text must not ping people, close other issues or imitate our hidden marks."""
     text = text.replace("<!--", "&lt;!--")
     # Code is left as it is: GitHub does not ping from there, and people may copy it.
-    parts = re.split(r"(```.*?```|`[^`\n]+`)", text, flags=re.S)
-    return "".join(
-        part if part.startswith("`") else re.sub(r"([@#])(?=\w)", "\\1\u200b", part)
-        for part in parts
-    )
+    return outside_code(text, lambda part: re.sub(r"([@#])(?=\w)", "\\1\u200b", part))
 
 
 def with_links(text: str, repo: str, commit: str) -> str:
@@ -173,7 +170,8 @@ def with_links(text: str, repo: str, commit: str) -> str:
         name = f"{path}:{start}" + (f"-{end}" if end else "")
         return f"[`{name}`](https://github.com/{repo}/blob/{commit}/{path}{lines})"
 
-    return re.sub(r"\[([\w@./()-]+\.\w+):(\d+)(?:-(\d+))?\](?!\()", link, text)
+    place = re.compile(r"\[([\w@./()-]+\.\w+):(\d+)(?:-(\d+))?\](?!\()")
+    return outside_code(text, lambda part: place.sub(link, part))
 
 
 def _list(items: list[str]) -> str:
