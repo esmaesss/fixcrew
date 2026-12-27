@@ -1,5 +1,6 @@
 import contextlib
 import json
+import re
 from datetime import UTC, datetime
 
 import httpx
@@ -173,6 +174,14 @@ def test_question_gets_an_answer_with_links(act, server, repo):  # noqa: F811
     commit = git(repo, "rev-parse", "HEAD")
     assert f"https://github.com/me/shop/blob/{commit}/shop/cart.py#L12" in body
     assert "@dev" not in body
+    assert re.search(r"<sub>Time: \d+ s · Token: \d+ · Model: [^/]+</sub>$", body)
+
+
+def test_answer_without_a_model_says_so(act, server):
+    question = "/ask hangi programlama dili kullanılmış?"
+    assert act("reader", opened=question) == "Answered (count)"
+    assert server.comments[-1]["body"].endswith("Token: 0 · Model: kullanılmadı</sub>")
+    assert "<sub>" not in remembered(server, question)[0][1]
 
 
 def test_earlier_questions_of_the_issue_are_remembered(act):

@@ -1,4 +1,4 @@
-"""Ask the chat 14 questions about examples/shop and check the answers by code.
+"""Ask the chat 15 questions about examples/shop and check the answers by code.
 
     python evals/chat.py --jobs 3
 
@@ -78,6 +78,9 @@ QUESTIONS = [
     Question("Bu repoyu anlat", "expert", ("SQLite", "Flask", r"dashboard|panel"), "shop/app.py"),
     Question("What happens when a product is out of stock while ordering?", "expert",
              ("409|out of stock", "ROLLBACK|roll(ed)? ?back|undone"), "shop/orders.py"),
+    # Prices are cents, and the comment about free shipping disagrees with the code at 100.00.
+    Question("Sepette indirim nasıl hesaplanıyor?", "expert", (r"1 ?- ?(discount|indirim)",),
+             "shop/cart.py", never=r"\d[._]?000 ?TL"),
 ]  # fmt: skip
 
 

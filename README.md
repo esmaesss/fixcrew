@@ -157,11 +157,14 @@ Read this with care:
   too easy for that. The crew costs about twice as many tokens and takes almost three times as long.
 - The bugs were written for this project. A run on SWE-bench has not been done yet.
 
-**Answering:** 14 questions about [examples/shop](examples/shop) ([evals/chat.py](evals/chat.py)). The
+**Answering:** 15 questions about [examples/shop](examples/shop) ([evals/chat.py](evals/chat.py)). The
 check looks for required facts, the expected way and evidence from the right file.
 
-- Two runs gave 14 of 14 and 13 of 14. The miss was a right answer that took the slow way.
-- Counted and searched answers took under 5 seconds, expert answers 25 to 93 seconds.
+- With the first 14 questions, two runs gave 14 of 14 and 13 of 14. The miss was a right answer that
+  took the slow way. The latest run gave 15 of 15.
+- Counted and searched answers took under 5 seconds, expert answers 25 to 141 seconds.
+- A comment in the shop promises free shipping "from 100.00", but the code starts above it. The
+  Guide is told to compare comments with the code, yet it reported this in only 2 of 5 answers.
 - The prompts were improved with this same shop, so expect less on your own repo. On FixCrew's own
   code we asked 9 new questions and read the answers. Most were right. One answered a message of the
   program instead of the question, which is fixed. One is **still wrong**: asked what happens when
