@@ -17,18 +17,17 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       id: python
       with:
         python-version: "3.12"
         update-environment: false
-    - uses: actions/cache@v4
+    # Only a push may store the index. GitHub lets issues and comments read it, but not write.
+    - uses: actions/cache/restore@v6
       with:
-        path: ~/.cache/fixcrew
-        key: fixcrew-${{ github.sha }}-${{ github.run_id }}
-        restore-keys: |
-          fixcrew-${{ github.sha }}-
-          fixcrew-
+        path: ~/.cache/fixcrew/action.sqlite
+        key: fixcrew-index-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: fixcrew-index-
     - shell: bash
       env:
         PYTHON: ${{ steps.python.outputs.python-path }}
@@ -36,11 +35,17 @@ runs:
         "$PYTHON" -m venv "$RUNNER_TEMP/fixcrew"
         "$RUNNER_TEMP/fixcrew/bin/pip" install --quiet "$GITHUB_ACTION_PATH"
     - shell: bash
+      id: fixcrew
       env:
         NVIDIA_API_KEY: ${{ inputs.nvidia-api-key }}
         GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
       run: '"$RUNNER_TEMP/fixcrew/bin/fixcrew" action'
+    - if: steps.fixcrew.outputs.index-changed == 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: ~/.cache/fixcrew/action.sqlite
+        key: fixcrew-index-${{ github.run_id }}-${{ github.run_attempt }}
     # Also after a cancelled or timed-out run: its comment must not say "working" forever.
     - if: always()
       shell: bash

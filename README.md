@@ -98,10 +98,20 @@ be run again at any time. Add `--lang tr` for Turkish.
 | Label `ai-fix-approved` | Write access | Continues after a plan, if `require_plan_approval` is on |
 | Comment `/ask <question>`, or start a new issue with it | Read access* | An answer with links to the lines |
 | Comment `/review` on a pull request | Write access | Comments with suggestions you can accept |
+| Push to the default branch | Write access | The search index for later questions is updated |
 
 \* On a public repo that is anyone with a GitHub account, using your quota: 30 questions a day and 5
 per person. Set `ask_permission: write` to change that. Private repos are off until you set
 `allow_private: true`. All settings are in the [requirements](docs/SRS.md), section 5.
+
+The search by meaning uses the free Gemini plan: 100 pieces of code per minute and 1000 per day
+(measured on 2026-12-27). After a push FixCrew waits for the minutes, for up to 25 of them, and the
+next push continues; you can also start it by hand under Actions > FixCrew > Run workflow. Source code
+comes first, tests and documents last.
+Without the search by meaning, `/ask` uses exact names and words.
+
+If your default branch is not `main` or `master`, name it under `push` in the workflow
+file; `fixcrew init` does this for you.
 
 ### First runs on real GitHub
 

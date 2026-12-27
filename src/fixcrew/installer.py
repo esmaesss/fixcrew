@@ -20,12 +20,13 @@ from fixcrew.doctor import (
     Facts,
     examine,
     fingerprint,
+    indexes,
     inspect,
     read_file,
     setup_pulls,
     supported_runner,
+    workflow_for,
     workflow_kind,
-    workflow_template,
 )
 from fixcrew.gh import Gh, GhError, NotReady
 from fixcrew.language import Texts
@@ -200,9 +201,10 @@ class Installer:
         """New contents per path. None removes a file."""
         t, say = self.t, self.console.say
         files: dict[str, str | None] = {}
-        template = workflow_template()
+        template = workflow_for(facts.branch)
         kind = workflow_kind(facts.workflow)
-        if kind in ("missing", "outdated"):
+        other_branch = kind == "current" and not indexes(facts.workflow or "", facts.branch)
+        if kind in ("missing", "outdated") or other_branch:
             files[facts.workflow_path] = template
         elif kind == "changed":
             say(
@@ -462,12 +464,14 @@ class Installer:
             "- Issue'ya `ai-fix` etiketi koy: hatayı testle kanıtlar, düzeltir ve PR açar\n"
             "- PR'a `/review` yaz: değişikliği inceler\n"
             "- Yoruma ya da yeni bir issue'ya `/ask <soru>` yaz: kod hakkındaki soruyu cevaplar\n\n"
+            "Her push'tan sonra arama indeksi güncellenir; ilki büyük repolarda uzun sürebilir.\n\n"
             "FixCrew hiçbir PR'ı onaylamaz ve birleştirmez.\n\nDeğişen dosyalar:\n",
             "After this is merged, FixCrew works in this repo:\n\n"
             "- Add the label `ai-fix` to an issue: it proves the bug, fixes it and opens a pull "
             "request\n- Write `/review` in a pull request: it reviews the change\n"
             "- Write `/ask <question>` in a comment or a new issue: it answers questions "
             "about the code\n\n"
+            "Every push updates the search index. The first time can take long in a big repo.\n\n"
             "FixCrew never approves or merges a pull request.\n\nChanged files:\n",
         )
         data = {"title": title, "head": branch, "base": facts.branch, "body": body + changed}

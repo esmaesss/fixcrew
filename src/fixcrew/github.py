@@ -7,6 +7,7 @@ import base64
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import time
 import zlib
@@ -42,6 +43,9 @@ MARK = re.compile(r"<!-- fixcrew:(fix|ask|review) user=([\w\[\]-]+)(?: question=
 SAVED_PLAN = re.compile(r"<!-- fixcrew:plan ([\w+/=]+) -->")
 AGENTS = ("detective", "planner", "coder", "tester", "critic")
 MAX_COMMENT = 60_000
+# More new pieces than this would use up the quota that the question itself needs.
+MAX_NEW_PIECES = 60
+INDEX_SECONDS = 25 * 60  # The job in the workflow file may take 40 minutes.
 END_OF_ANSWER = "<!-- fixcrew:end -->"  # What follows was added by us and not by the model.
 ONLY_READ = ("*Kod okunarak çıkarıldı, çalıştırılmadı.*", "*Worked out by reading, not run.*")
 
@@ -343,6 +347,53 @@ def _own_words(body: str) -> str:
     return text.strip()
 
 
+def open_index(repo: Path, file: Path | None = None) -> RepoIndex:
+    """The index that an earlier run has stored, brought up to date, or a new one."""
+    file = file or cache_folder() / "action.sqlite"
+    try:
+        index = RepoIndex(RepoReader(repo), database=file)
+        index.update()
+    except sqlite3.DatabaseError:  # The stored file is damaged. It can always be built again.
+        file.unlink(missing_ok=True)
+        index = RepoIndex(RepoReader(repo), database=file)
+        index.update()
+    return index
+
+
+def build_index(
+    event: dict[str, Any],
+    repo: Path,
+    *,
+    client: ModelClient | None = None,
+    file: Path | None = None,
+    **waiting: Any,
+) -> tuple[str, bool]:
+    """After a push: prepare the index for later questions. Returns a line and "is it new?".
+
+    Questions cannot store it themselves. GitHub lets only trusted events write to the cache.
+    """
+    try:
+        settings = load_settings(repo)
+    except ConfigError as error:
+        return f"Stopped: {error}", False
+    if event["repository"]["private"] and not settings.allow_private:
+        return "Stopped: private repo, see allow_private in the settings", False
+    if client is None:
+        keys = load_keys()
+        if not keys:
+            return "Stopped: no API key", False
+        client = ModelClient(keys)
+    index = open_index(repo, file)
+    before = index.fingerprint()
+    index.compact()
+    missing = index.embed_patiently(client, seconds=INDEX_SECONDS, say=print, **waiting)
+    changed = index.fingerprint() != before or index.updated
+    index.close()
+    if missing:
+        return f"Index: {missing} pieces are left for the next push. {index.semantic_note}", changed
+    return "Index: complete", changed
+
+
 class ActionRun:
     """Handle one GitHub event."""
 
@@ -480,10 +531,8 @@ class ActionRun:
 
     def _open_index(self) -> RepoIndex:
         assert self._client is not None
-        file = self.index_file or cache_folder() / "action.sqlite"
-        index = RepoIndex(RepoReader(self.repo), database=file)
-        index.update()
-        index.embed(self._client)
+        index = open_index(self.repo, self.index_file)
+        index.embed(self._client, at_most=MAX_NEW_PIECES)
         return index
 
     def _fix(self, user: str, label: str, settings: Settings) -> str:
@@ -604,7 +653,7 @@ class ActionRun:
 
         try:
             index = self._open_index()
-            log("index ready")
+            log(f"index ready, search by meaning: {index.semantic_note[:200]}")
             chat = RepoChat(index, self._client, [self._issue_search(asked)])
             answer = chat.ask(question, self._earlier_turns(asked), log)
         except (ServiceError, GitHubError, httpx.HTTPError) as error:
@@ -752,6 +801,13 @@ def run_action(*, finish: bool = False) -> int:
     if finish:
         return _finish(event, github)
     started = time.monotonic()
+    if name in ("push", "workflow_dispatch"):
+        result, changed = build_index(event, repo)
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with open(output, "a", encoding="utf-8") as file:
+                file.write(f"index-changed={str(changed).lower()}\n")
+        print(f"{result} ({time.monotonic() - started:.0f} s)")
+        return 0
     result = ActionRun(name, event, repo, github).handle()
     print(f"{result} ({time.monotonic() - started:.0f} s)")
     return 0

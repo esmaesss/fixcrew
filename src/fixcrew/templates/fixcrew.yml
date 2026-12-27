@@ -5,10 +5,33 @@ on:
     types: [labeled, opened]
   issue_comment:
     types: [created]
+  push:
+    branches: [main, master]
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
+  # Prepares the search index, so that questions do not have to wait for it.
+  index:
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: fixcrew-index
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: esmaesss/fixcrew@main
+        with:
+          nvidia-api-key: ${{ secrets.NVIDIA_API_KEY }}
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+
   fix:
     if: >-
       github.event_name == 'issues' && github.event.action == 'labeled' &&
@@ -22,7 +45,7 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: esmaesss/fixcrew@main
@@ -40,7 +63,7 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: esmaesss/fixcrew@main
@@ -60,7 +83,7 @@ jobs:
       issues: write
       pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: esmaesss/fixcrew@main
