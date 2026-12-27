@@ -187,3 +187,9 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | No | Konu | Karar | Neden |
 |---|---|---|---|
 | K-115 | İndeksin GitHub'da saklanması | `push` ile çalışan ayrı bir iş hazırlar ve saklar, diğer işler okur. Soru işine `cache-mode: write` verilmez. | GitHub Haziran 2026'dan beri yorum ve issue'yla başlayan işlere yazma izni vermiyor; bunu geri açmak güvenlik riskidir. Ücretsiz kota dakikada 100, günde 1000 parça olduğu için orta boy repoda anlamla arama hiç hazırlanamıyordu. |
+
+## Workflow özeti (K-116 2026-12-27'de onaylandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-116 | Workflow kuralları | Özeti kod çıkarır ve Rehber'e her soruda verilir; "ne zaman başlar, aynı anda olursa" sorularında ayarlara da bakması istenir. | Rehber `concurrency` kuralını atlıyor ya da ikinci çalışmanın ilkini iptal ettiğini sanıyordu. |
