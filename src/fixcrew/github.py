@@ -559,10 +559,17 @@ class ActionRun:
                 )
                 self.github.edit_comment(answer_id, text)
                 return "Stopped: daily limit"
+        started = time.monotonic()
+
+        def log(kind: str, detail: str = "") -> None:
+            # Without the detail: it can contain words from the question or the code.
+            print(f"  {time.monotonic() - started:4.0f} s  {kind}", flush=True)
+
         try:
             index = self._open_index()
+            log("index ready")
             chat = RepoChat(index, self._client, [self._issue_search(asked)])
-            answer = chat.ask(question, self._earlier_turns(asked))
+            answer = chat.ask(question, self._earlier_turns(asked), log)
         except (ServiceError, GitHubError, httpx.HTTPError) as error:
             failed = t("Şu an cevap veremiyorum", "I cannot answer right now")
             self.github.edit_comment(answer_id, f"{mark}**{failed}**: {safe(str(error))}")
@@ -592,6 +599,12 @@ class ActionRun:
             title = f"{t('Kanıtlar', 'Evidence')} ({len(places)})"
             listed = "\n".join(f"- {link(place)}" for place in places)
             parts.append(f"<details><summary>{title}</summary>\n\n{listed}\n</details>")
+        seconds = time.monotonic() - started
+        models = ", ".join(name.rsplit("/", 1)[-1] for name in answer.models)
+        parts.append(
+            f"<sub>{t('Süre', 'Time')}: {seconds:.0f} s · Token: {answer.tokens} · "
+            f"Model: {models or t('kullanılmadı', 'none')}</sub>"
+        )
         self.github.edit_comment(answer_id, mark + "\n\n".join(parts))
         return f"Answered ({answer.way})"
 
@@ -649,7 +662,8 @@ class ActionRun:
                 continue
             question = int(mark[3] or 0)
             if question != asked and (text := texts.get(question)):
-                turns.append((text, MARK.sub("", comment["body"]).split("<details>")[0].strip()))
+                answer = re.split(r"<details>|\n\n<sub>", MARK.sub("", comment["body"]))[0]
+                turns.append((text, answer.strip()))
         return turns
 
     def _issue_search(self, asked: int) -> Tool:

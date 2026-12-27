@@ -167,3 +167,10 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | No | Konu | Karar | Neden |
 |---|---|---|---|
 | K-110 | `/ask` ile açılan issue | Başlık veya açıklama `/ask` ile başlıyorsa FixCrew issue'nun altına cevap yazar. İzinler ve günlük sınırlar aynıdır. Issue'yu kapatmaz. Sonradan düzenlenirse yeniden cevaplamaz. | Yeni gelen biri doğal olarak issue açıp soruyor; düzenlemeler günlük hakkı harcamasın. |
+
+## Rehber'in cevapları (K-111 ve K-112 2026-12-27'de onaylandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-111 | Birimler ve açıklamalar | Rehber birimi koddan kontrol eder, para birimi uydurmaz, koddaki açıklamaya güvenmeyip kodla karşılaştırır ve çelişkiyi söyler. | Gerçek bir cevapta 20,00'lik ürün "2.000 TL" oldu ve yanlış bir açıklama doğru sanıldı. Kural hatayı azaltır, bitirmez. |
+| K-112 | Cevabın altındaki satır | Süre, token ve kullanılan modeller. | Yavaş veya zayıf bir cevabın nedeni görülebilsin. |
