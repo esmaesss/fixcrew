@@ -15,12 +15,12 @@
   "problems": [],
   "way": "search",
   "verdict": "",
-  "seconds": 3.4,
-  "tokens": 479,
+  "seconds": 1.3,
+  "tokens": 473,
   "models": [
    "gemini/gemini-3.5-flash-lite"
   ],
-  "answer": "`getSum()` fonksiyonu girdi olarak ondalıklı sayı tipinde (ondalıklı bir değer) `discount` (varsayılan değeri 0.0) ve anahtar kelime argümanı olarak tam sayı tipinde `shipping` (varsayılan değeri 500) alır [shop/cart.py:12].",
+  "answer": "`get` fonksiyonu girdi olarak ondalıklı sayı türünde bir `discount` (varsayılan değeri `0.0`) ve anahtar kelime argümanı olarak tam sayı türünde bir `shipping` (varsayılan değeri `500`) alır [shop/cart.py:12].",
   "evidence": [
    "shop/cart.py:12-12"
   ]
@@ -30,13 +30,14 @@
   "problems": [],
   "way": "search",
   "verdict": "",
-  "seconds": 1.2,
-  "tokens": 594,
+  "seconds": 4.0,
+  "tokens": 603,
   "models": [
    "gemini/gemini-3.5-flash-lite"
   ],
-  "answer": "`place_order` returns `order_id` [shop/orders.py:27].",
+  "answer": "`place_order` returns `order_id` [shop/orders.py:16] [shop/orders.py:27].",
   "evidence": [
+   "shop/orders.py:16-16",
    "shop/orders.py:27-27"
   ]
  },
@@ -45,12 +46,12 @@
   "problems": [],
   "way": "search",
   "verdict": "",
-  "seconds": 1.0,
-  "tokens": 410,
+  "seconds": 4.4,
+  "tokens": 415,
   "models": [
    "gemini/gemini-3.5-flash-lite"
   ],
-  "answer": "`transaction`, `shop/db.py` dosyasında tanımlıdır [shop/db.py:26].",
+  "answer": "`shop/db.py` dosyasında, 26. satırda tanımlıdır [shop/db.py:26].",
   "evidence": [
    "shop/db.py:26-26"
   ]
@@ -60,23 +61,15 @@
   "problems": [],
   "way": "expert",
   "verdict": "",
-  "seconds": 47.0,
-  "tokens": 12276,
+  "seconds": 40.6,
+  "tokens": 17058,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "`Cart.getSum`, sepetin toplam tutarını **sent** cinsinden döndüren bir metoddur. Tüm fiyatlar zaten tam sent olarak saklanır, dolayısıyla yuvarlama hatası yoktur ([shop/cart.py:1]).\n\nÇalışma adımları:\n\n1. **Sepet ürünleri toplanır.** `self.items` sözlüğü `product_id → (price, quantity)` şeklinde tutulur ([shop/cart.py:5-6] [shop/cart.py:8-10]). Her ürünün birim fiyatı adetle çarpılır ve hepsi toplanır:\n   ```python\n   total = sum(price * quantity for price, quantity in self.items.values())\n   ```\n   ([shop/cart.py:14])\n\n2. **İndirim uygulanır** (varsayılan `%0`). `discount` oranı 0.0 ile 1.0 arasında bir ondalıklı sayıdır:\n   ```python\n   total = int(total * (1 - discount))\n   ```\n   Sonuç `int()` ile tekrar tam sente çevrilir ([shop/cart.py:15]).\n\n3. **Kargo ücreti belirlenir.** Varsayılan kargo `500` sent (`5.00`). Toplam **100.00 sentinden büyükse** kargo ücretsiz olur:\n   ```python\n   if total > 10_000:\n       shipping = 0\n   ```\n   ([shop/cart.py:16-17])  \n   Not: metodun dizeyi (`\"Shipping is free from 100.00 upwards\"`, [shop/cart.py:13]) 100.00 ve üzeri ücretsiz kargo ifade eder, ancak kodda karşılaştırma `>` olduğu için tam 10.000 sent (`100.00`) durumunda kargo hala 500 sent olarak uygulanır.\n\n4. **Sonuç döndürülür:**\n   ```python\n   return total + shipping\n   ```\n   ([shop/cart.py:18])\n\n### Örnek\n`cart.add(1, 2_000, 2)` → `2_000 * 2 = 4_000` sent.  \n`cart.getSum()` → indirim yok, kargo 500 sent, sonuç **4_500** sent. Bu senaryo testte de doğrulanıyor ([tests/test_shop.py:8-11]).\n\n### İmza\n`getSum(self, discount: float = 0.0, *, shipping: int = 500) -> int` — `discount` Normal bir argüman, `shipping` ise keyword-only argümandır ([shop/cart.py:12]).",
+  "answer": "## `Cart.getSum` nasıl çalışır?\n\nMetod [shop/cart.py:12-18]’de tanımlanmış:\n\n```python\ndef getSum(self, discount: float = 0.0, *, shipping: int = 500) -> int:\n    \"\"\"Return the total in cents. Shipping is free from 100.00 upwards.\"\"\"\n    total = sum(price * quantity for price, quantity in self.items.values())\n    total = int(total * (1 - discount))\n    if total > 10_000:\n        shipping = 0\n    return total + shipping\n```\n\n### Adım adım\n\n1. **Sepet ürünlerinin fiyat toplamı hesaplanır**  \n   `self.items` bir sözlük: `product_id -> (price, quantity)`. Her ürünün fiyatı miktarıyla çarpılıp toplanır:  \n   `total = sum(price * quantity for price, quantity in self.items.values())`\n\n2. **İndirim uygulanır**  \n   `discount` bir orandır (ör. `0.10` = %10 indirim).  \n   `total = int(total * (1 - discount))`  \n   Sonuç sant cinsinden tam sayıya (`int`) yuvarlanır.\n\n3. **Kargo ücreti belirlenir**  \n   Varsayılan kargo `500` sant (5.00).  \n   `if total > 10_000: shipping = 0`  \n   Eğer ara toplam **10.000 santın üzeri**yse kargo ücretsiz olur.\n\n   > Not: Docstring’de “Shipping is free from 100.00 upwards” (100.00’den başlayarak) yazmış, ama kodda `> 10_000` (sadece büyük) kullanılmış. Tam olarak 10.000 sant (100.00) olduğunda kargo **ücretsiz değildir**, 10.001 santın üzeri olduğunda olur.\n\n4. **Sonuç döndürülür**  \n   `return total + shipping`  \n   Dönen değer **sant cinsinden** bir `int`’tir.\n\n### Örnek\n\n```python\ncart = Cart()\ncart.add(1, 2_000, 2)   # 2 adet × 2.000 sant = 4.000 sant\ncart.getSum()           # 4.000 + 500 kargo = 4.500 sant\n```\n\nBu yüzden testte `assert cart.getSum() == 4_500` geçer: [tests/test_shop.py:8-11]\n\n### Özet\n\n| Parametre | Varsayılan | Anlamı |\n|-----------|------------|--------|\n| `discount` | `0.0` | İndirim oranı (float) |\n| `shipping` | `500` | Kargo ücreti sant cinsinden |\n\nÇıktı: sepetin sant cinsinden toplam tutarı (`int`).  \nKargo kuralı: ara toplam **> 10.000 sant** olduğunda kargo 0 olur.",
   "evidence": [
-   "shop/cart.py:1-1",
-   "shop/cart.py:5-6",
-   "shop/cart.py:8-10",
-   "shop/cart.py:14-14",
-   "shop/cart.py:15-15",
-   "shop/cart.py:16-17",
-   "shop/cart.py:13-13",
-   "shop/cart.py:18-18",
+   "shop/cart.py:12-18",
    "tests/test_shop.py:8-11",
-   "shop/cart.py:12-12",
    "shop/cart.py:1-18"
   ]
  },
@@ -85,38 +78,38 @@
   "problems": [],
   "way": "expert",
   "verdict": "no",
-  "seconds": 66.9,
-  "tokens": 67185,
+  "seconds": 42.3,
+  "tokens": 40795,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "Hayır, projede **superadmin adında bir rol yok**.\n\nProje kapsamındaki tüm Python dosyaları (`shop/app.py`, `shop/auth.py`, `shop/cart.py`, `shop/db.py`, `shop/orders.py`, `shop/__init__.py`) ve `tests/test_shop.py` dosyası incelendi. Ayrıca `superadmin`, `super_admin`, `is_superuser`, `root`, `admin` ve `role/owner/staff/customer/user` isimleriyle metin araması yapıldı; hiçbir yerde `superadmin` bulunamadı.\n\nKodda tek rol tanımı [shop/auth.py:7]'de şöyle:\n\n```python\nROLES = {\"customer\": 0, \"staff\": 1, \"owner\": 9}\n```\n\nYani mevcut roller **customer**, **staff** ve **owner**'dır; `superadmin` yoktur.\n\nİşlevi en çok superadmin'e benzeyen rol **owner** (seviye 9)'dur. [shop/auth.py:27-29]'deki `is_owner()` fonksiyonu sadece `\"owner\"` rolüne izin verir ve bu yetki [shop/app.py:60]'daki `delete_user` endpoint'inde kullanılır — sadece owner diğer kullanıcıları silebilir.\n\nÖzetle: **superadmin yok, bunun yerine yetki hiyerarşisinin en üstünde \"owner\" rolü var**.\n\nEvidence:\n- [shop/auth.py:7] — roller tanımlanmıştır (customer, staff, owner), superadmin yok.\n- [shop/auth.py:27-29] — `is_owner()` sadece `\"owner\"` rolüne izin verir.\n- [shop/app.py:60] — kullanıcı silme işlemi sadece owner tarafından yapılabilir.",
+  "answer": "Hayır, projede **superadmin** adlı bir rol, kullanıcı veya yetki kontrolü yok.\n\nTüm depoda `superadmin`, `super_admin`, `superuser`, `super_user`, `admin`, `root` ve `moderator` gibi isimler için bir arama yaptım; hiç sonuç çıkmadı. Tüm Python dosyaları, şablonlar, statik dosyalar ve testleri inceledim.\n\nYetki sistemi yalnızca `shop/auth.py`'daki bu üç rolle tanımlanmıştır:\n\n```python\nROLES = {\"customer\": 0, \"staff\": 1, \"owner\": 9}\n```\n\nEn yüksek rol **owner**'dur (değer 9). `is_owner(user)` fonksiyonu sadece `user[\"role\"] == \"owner\"` kontrolünü yapar ve owner'ların tüm işlemleri yapabildiğini, diğer kullanıcıları silebildiğini belirtir [shop/auth.py:27-29]. Kullanıcı silme endpoint'i de `delete_user` içinde `is_owner(g.user)` kontrolüyle sadece owner'lara açıktır [shop/app.py:57-63].\n\nVeritabanı şemasında `users` tablosu `role` sütununa sahiptir, ancak içerisinde `superadmin` adlı herhangi bir rol veya kontrol bulunmuyor [shop/db.py:7]. Test dosyasında da kullanıcılar `'customer'` rolüyle eklenmektedir [tests/test_shop.py:16].\n\nÖzetle: \"superadmin\" yok; üst yetkili rolün adı **owner**dır.",
   "evidence": [
-   "shop/auth.py:7-7",
    "shop/auth.py:27-29",
-   "shop/app.py:60-60",
-   "shop/app.py:60-61"
+   "shop/app.py:57-63",
+   "shop/db.py:7-7",
+   "tests/test_shop.py:16-16",
+   "shop/auth.py:7-9",
+   "tests/test_shop.py:14-24"
   ]
  },
  {
   "question": "ACID kullanıyor mu?",
   "problems": [],
   "way": "expert",
-  "verdict": "yes",
-  "seconds": 51.8,
-  "tokens": 16225,
+  "verdict": "",
+  "seconds": 63.7,
+  "tokens": 18875,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "Evet, **sipariş oluşturma işlemi ACID transaksiyonu kullanıyor**, ama depodaki her işlem ayrı ayrı transaksiyonel değil.\n\n## Nasıl sağlanıyor\n\n`shop/db.py` içinde bir `transaction` bağlam yöneticisi var:\n\n```python\n@contextmanager\ndef transaction(connection):\n    \"\"\"Everything inside succeeds together or is undone together.\"\"\"\n    connection.execute(\"BEGIN IMMEDIATE\")\n    try:\n        yield connection\n    except Exception:\n        connection.execute(\"ROLLBACK\")\n        raise\n    connection.execute(\"COMMIT\")\n```\n\n- **Atomicity (atomiklik):** `BEGIN IMMEDIATE` ile başlar; hata olursa `ROLLBACK`, başarılıysa `COMMIT` çalışır. Tüm işlem birlikte başarır veya birlikte geri alınır.\n- **Consistency (tutarlılık):** Şema `CHECK(stock >= 0)` kısıtlaması ve `PRAGMA foreign_keys = ON` ile referans bütünlüğü sağlanıyor [shop/db.py:6-22].\n- **Isolation (izolasyon):** SQLite'nın `BEGIN IMMEDIATE` kilidi aynı anda yazan işlemleri sıralar.\n- **Durability (dayanıklılık):** SQLite COMMIT sonrası yazım kalıcıdır.\n\n## Akış\n\n`POST /api/orders` rotası sepeti oluşturur ve `place_order` çağırır [shop/app.py:26-39]. `place_order` tüm işlemleri tek transaksiyon içine alır: sipariş ekleme, stok azaltma ve sipariş kalemleri ekleme [shop/orders.py:10-27]. Stok yetersizse `OutOfStock` fırlatılır ve transaksiyon geri alınır.\n\n## Kanıt (test)\n\n[tests/test_shop.py:14-24] adlı test, stok yetersiz bir siparişin başarısız olduğu durumda stoğun değişmediğini ve hiç sipariş oluşturulmadığını doğruluyor [tests/test_shop.py:14-24]. Bu atomikliği (all-or-nothing) gösterir.\n\n## Açık nokta / sınırlama\n\nTüm işlemler transaksiyonel **değil**:\n\n- `cancel_order` yorum satırı açıkça \"Runs without a transaction\" diyor ve stoku geri verip siparişi silmek için ayrı ayrı `execute` çağrıları yapar [shop/orders.py:30-41].\n- `DELETE /api/users/<int:user_id>` tek bir `DELETE` çalıştırır, transaksiyon sarmalayıcı yok [shop/app.py:57-63].\n\nÖzet: **Siparişleme ACID (SQLite transaksiyonuyla), ancak iptal ve kullanıcı silme gibi bazı işlemler tek-satırlı veya transaksiyonsuz.**\n\nReferans satırlar: [shop/db.py:25-34], [shop/orders.py:10-27], [shop/orders.py:30-41], [shop/app.py:26-39], [shop/app.py:57-63], [tests/test_shop.py:14-24]",
+  "answer": "## Kısa yanıt\n\nKesin olarak “evet” veya “hayır” diyemeyeceğim, çünkü **sipariş oluşturma ACID’dir, ama sipariş iptali değil**.\n\n## Nasıl çalışıyor\n\nVeritabanı `sqlite3` ve [shop/db.py:25-34]’teki `transaction` bağlayıcısıyla yönetiliyor. Bu bağlayıcı `BEGIN IMMEDIATE` başlatır, hata olursa `ROLLBACK` yapar, başarılı olursa `COMMIT` eder. Yorumu da şöyle: *“Everything inside succeeds together or is undone together.”*\n\n### Sipariş oluşturma — ACID uygulanıyor\n\n[shop/orders.py:10-27]’teki `place_order` işlevi `with transaction(connection):` içinde çalışır. Sipariş kaydı, stok azaltma ve sipariş kalemleri aynı işlem içinde yapılır; stok yetersizse `OutOfStock` fırlatılır ve tüm işlem geri alınır. [shop/db.py:17-22]’de `PRAGMA foreign_keys = ON` ve `CHECK(stock >= 0)` gibi kısıtlamalar da vardır. [tests/test_shop.py:14-24] bunu doğrular: başarısız siparişten sonra stoğun değişmediği ve sipariş kaydı oluşturulmadığı test edilir.\n\n### Sipariş iptali — ACID kullanılmıyor\n\n[shop/orders.py:30-41]’teki `cancel_order` docstring’i açıkça *“Runs without a transaction”* der. Stok iadesi ve sipariş silmesi birden fazla `UPDATE`/`DELETE` cümlesi içeriyor, ancak hepsi tek bir `BEGIN…COMMIT` bloğu içinde değil. İki işlem arasında bir hata olursa geri alma yoktur.\n\n## Sonuç\n\n- **Evet:** sipariş oluşturma (`place_order`) SQLite işlemiyle atomik, izole, tutarlı ve kalıcıdır.\n- **Hayır:** sipariş iptali (`cancel_order`) işlemsizdir, dolayısıyla depodaki her yazma yolu tam ACID kapsamında değildir.\n\nTam ACID sağlamak için `cancel_order`’ı da `with transaction(connection):` içine almak gerekir.",
   "evidence": [
-   "shop/db.py:6-22",
-   "shop/app.py:26-39",
+   "shop/db.py:25-34",
    "shop/orders.py:10-27",
+   "shop/db.py:17-22",
    "tests/test_shop.py:14-24",
-   "shop/orders.py:30-41",
-   "shop/app.py:57-63",
-   "shop/db.py:25-34"
+   "shop/orders.py:30-41"
   ]
  },
  {
@@ -124,25 +117,20 @@
   "problems": [],
   "way": "expert",
   "verdict": "",
-  "seconds": 38.0,
-  "tokens": 15718,
+  "seconds": 33.9,
+  "tokens": 18290,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "## Dashboard’da bulunan butonlar\n\nDashboard sayfası (`templates/dashboard.html`) içinde **iki gerçek buton** var. Üstteki navigasyondaki “Shop” ve “Dashboard” bağlantıları `<a>` etiketiyle yapılmış, buton değildir.\n\n### 1. “Cancel order” (Siparişi iptal et)\n- **Nerede:** [templates/dashboard.html:13] — sipariş tablosunun her bir satırında bir tane\n- **Nasıl çalışır:** `cancelOrder(orderId)` JavaScript fonksiyonunu çağırır ([static/shop.js:19-23])\n- **Adımları:**\n  1. “Cancel this order?” onay kutusu gösterilir ([static/shop.js:20])\n  2. Onaylandıysa `DELETE /api/orders/<id>` isteği gönderilir ([static/shop.js:21])\n  3. Sayfa yeniden yüklenir ([static/shop.js:22])\n- **Sunucu tarafı:** [shop/app.py:50-54] — `DELETE /api/orders/<int:order_id>` rotası, sadece `staff` rolündeki kullanıcılar erişebilir ve `cancel_order()` fonksiyonunu çalıştırır\n\n### 2. “Refresh” (Yenile)\n- **Nerede:** [templates/dashboard.html:23]\n- **Nasıl çalışır:** `location.reload()` ile tarayıcı sayfayı yeniden yükler\n- **Neye yarar:** Sipariş ve stok listesinin en güncel halini tekrar sunucudan çekmek için\n\n## Özet\n\n| Buton | Ne yapar | Hangi endpoint |\n|-------|----------|----------------|\n| Cancel order (her siparişte) | Seçili siparişi iptal eder, önce onay sorar | `DELETE /api/orders/<id>` |\n| Refresh | Tüm sayfayı yeniden yükler | (yeni sunucu isteği yok, sadece tarayıcı yeniden render eder) |\n\n## Ek not\n[README.md:7]’te aylık satış grafiği (“monthly sales chart”) söz konusu olarak yazılmış olsa, mevcut `dashboard.html` kodunda ([templates/dashboard.html:1-26]) bir satış grafiği veya ona ait buton yok. Ayrıca `DELETE /api/users/<int:user_id>` rotası ([shop/app.py:57-63]) vardır ama dashboard sayfasında bunu tetikleyen bir buton yoktur.\n\nDashboard sadece `staff` rolündeki kullanıcılar açabilir ([shop/app.py:43]).",
+  "answer": "Dashboard sayfasında **iki buton** vardır:\n\n1. **Cancel order** (her bir sipariş satırında, kırmızı/\"danger\" stil)\n   - `cancelOrder(id)` fonksiyonunu çağırır.\n   - Önce tarayıcıda \"Cancel this order?\" onayı istenir.\n   - Onaylanırsa `DELETE /api/orders/<id>` isteği gönderilir ve sayfa yenilenir.\n   - Sunucuda `delete_order` işlevi bu isteği işler ve `staff` rolü gerektirir ([shop/app.py:50-54], [shop/app.py:43]).\n\n2. **Refresh** (stok bölümünün altında)\n   - `location.reload()` ile sayfayı tamamen yeniden yükler ([templates/dashboard.html:23]).\n\nBu iki buton dışında sayfada bir **Filter products** input kutusu (ürünleri anlık filtreler) ve gezinme çubuğundaki **Shop / Dashboard** linkleri vardır; bunlar buton değildir.\n\nNot: README'de dashboard üzerinde \"aylık satış grafiği\" bahsedilmiş olsa da, mevcut kodda (şablon ve JavaScript) bir grafik yok; sadece son 50 siparişin listelendiği tablo ve stok listesi görünür.",
   "evidence": [
-   "templates/dashboard.html:13-13",
-   "static/shop.js:19-23",
-   "static/shop.js:20-20",
-   "static/shop.js:21-21",
-   "static/shop.js:22-22",
    "shop/app.py:50-54",
-   "templates/dashboard.html:23-23",
-   "README.md:7-7",
-   "templates/dashboard.html:1-26",
-   "shop/app.py:57-63",
    "shop/app.py:43-43",
-   "shop/app.py:42-54"
+   "templates/dashboard.html:23-23",
+   "templates/dashboard.html:1-26",
+   "static/shop.js:19-29",
+   "shop/app.py:42-54",
+   "README.md:1-10"
   ]
  },
  {
@@ -150,18 +138,18 @@
   "problems": [],
   "way": "expert",
   "verdict": "no",
-  "seconds": 105.9,
-  "tokens": 41814,
+  "seconds": 83.2,
+  "tokens": 58527,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "Hayır. README'de \"The dashboard shows a monthly sales chart\" (pano aylık satış grafiği gösterir) ibaresi var, ama kodda buna karşılık hiçbir şey yok.\n\nKontrol ettiğim yerler:\n\n- [README.md:7] — \"The dashboard shows a monthly sales chart.\" cümlesi mevcut.\n- [shop/app.py:42-47] — `/dashboard` rotası sadece `orders` (son 50 sipariş) ve `products` verilerini şablona geçiriyor. Aylık satış toplanması ya da grafik verisi yok.\n- [templates/dashboard.html:1-26] — Panoda sadece \"Latest orders\" tablosu ve \"Stock\" listesi var. `<canvas>`, grafik konteyneri ya da Chart.js gibi bir kitaplık çağrısı yok.\n- [static/shop.js:1-29] — Sepet, sipariş verme, iptal ve ürün filtreleme işlemleri var; grafik çizme kodu yok.\n- [tests/test_shop.py:1-24] — Sadece sepet toplamı ve sipariş durumu testleri var, grafikle ilgili hiçbir şey yok.\n- Tüm dosyalarda `chart`, `Chart`, `canvas`, `grafik`, `monthly`, `month`, `sales`, `satış`, `aylık` araması sadece [README.md:7]'de sonuç verdi. Kodda yok.\n\nSonuç: README'deki bu ifade kodla uyuşmuyor; panoda gerçekte aylık satış grafiği yok, sadece son siparişler ve stok listesi gösteriliyor.",
+  "answer": "Hayır, README'de sözü edilen aylık satış grafiği kodda yok.\n\nBunu tüm dosyaları tarayarak onayladım:\n\n- **[README.md:7]** — \"The dashboard shows a monthly sales chart.\" cümlesi var.\n- **[templates/dashboard.html:1-26]** — Panelde sadece \"Latest orders\" tablosu ve \"Stock\" listesi var. Grafik için `<canvas>`, ``, `<svg>` veya bir grafik kitaplığı yok. Arama sonucu `chart|graph|canvas|svg|image|img` kelimeleriyle hiçbir sonuç çıkmadı.\n- **[shop/app.py:42-47]** — Dashboard rotası sadece son 50 siparişi (`ORDER BY id DESC LIMIT 50`) ve ürünleri çeker. Aylık satış toplamı veya grafik verisi için hiç bir sorgu yok.\n- **[static/shop.js:1-29]** — JavaScript sadece sepet, checkout, iptal ve ürün filtreleme işlemlerini yapar. Grafik çizimi yok. `chart|graph|canvas|svg|plot|draw|render` kelimeleriyle hiçbir sonuç çıkmadı.\n- **[shop/db.py:10-11]** — `orders` tablosunda hiç tarih/saat sütunu yok (`id, user_id, total`). Bu yüzden aylık satış hesaplanması şu an için mümkün değil; bir tarih sütunu eklenmesi gerekcekti.\n- Tüm Python dosyaları (`shop/app.py`, `shop/auth.py`, `shop/cart.py`, `shop/orders.py`, `shop/db.py`, `shop/__init__.py`) ve `tests/test_shop.py` taranarak `chart|graph|canvas|svg|plot|monthly|sales|date|timestamp` kelimeleriyle hiçbir grafikle ilgili kod bulunamadı. `static/style.css` de sadece biraz stil içeriyor.\n\nSonuç: README'de \"aylık satış grafiği\" vaat edilmiş ancak gerçekte uygulanmamış; panel şu an sadece sipariş ve stok listesini gösteriyor.",
   "evidence": [
    "README.md:7-7",
-   "shop/app.py:42-47",
    "templates/dashboard.html:1-26",
+   "shop/app.py:42-47",
    "static/shop.js:1-29",
-   "tests/test_shop.py:1-24"
+   "shop/db.py:10-11"
   ]
  },
  {
@@ -169,18 +157,40 @@
   "problems": [],
   "way": "expert",
   "verdict": "",
-  "seconds": 69.6,
-  "tokens": 24339,
+  "seconds": 128.9,
+  "tokens": 30142,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "Sepete ürün eklemek tamamen tarayıcı (frontend) tarafında gerçekleşir; sunucuya hiçbir istek gitmez ve veritabanında stok düşmez.\n\nAdım adım:\n\n1. Kullanıcı ana sayfa (`/`) açıldığında ürün listesi görünür. Her ürünün yanında “Add to cart” butonu vardır [templates/home.html:10].\n2. Kullanıcı bu butona tıkladığında `addToCart({{ product.id }})` JavaScript fonksiyonu çağrılır [templates/home.html:10].\n3. `addToCart(id)` tarayıcı belleğinde tutulan bir `Map` nesnesinde ürünün ID’sini anahtar, miktarını değer olarak saklar. Aynı üründen daha önce varsa miktarı 1 artırır, yoksa 1 olarak ekler [static/shop.js:1-4].\n4. Sayfa yenilenmez, sunucuya bilgi gitmez ve veritabanındaki stok güncellenmez. Ürün sadece o sayfadaki JavaScript sepet haritasında (Map) bulunur [static/shop.js:3-5].\n\nSepet daha sonra “Place order” butonuna basıldığında `/api/orders` endpoint’ine gönderilir ve orada sunucu tarafında `Cart` sınıfı ile `place_order` kullanılır [shop/app.py:26-38], ancak bu “sepete ekleme” anında değil, sipariş verme anında olur.\n\nKısaca: sepete eklemek sadece tarayıcıdaki JavaScript sepet haritasını günceller; sunucu veya veritabanı üzerinde hiçbir işlem yapılmaz.",
+  "answer": "Sepete ürün eklemek iki ayrı işlemden oluşur: tarayıcıdaki sepeti güncellemek ve daha sonra siparişi onaylamak. Adım adım:\n\n1. Kullanıcı ürün sayfasında “Add to cart” butonuna tıklar. Bu buton tarayıcıdaki `addToCart(id)` fonksiyonunu çağırır ([templates/home.html:10]).\n2. `addToCart` sadece tarayıcı belleğinde bulunan bir `Map`’te o ürünün miktarını 1 artırır ([static/shop.js:3-4]). Bu işlem **sunucuya hiçbir istek göndermez** ve sayfa yenilendiğinde sepet kaybolur.\n3. Kullanıcı “Place order” (siparişi onayla) butonuna bastığında `checkout()` çalışır ([static/shop.js:8-17]). Sepet `POST /api/orders` adresine JSON olarak gönderilir: `{\"items\": [{\"id\": ..., \"quantity\": ...}, ...]}`.\n4. Sunucu rotası `POST /api/orders` önce kullanıcının “customer” rolünde olup olmadığını kontrol eder ([shop/app.py:26-27]).\n5. Gelen her ürün için veritabanından ürün kaydı getirilir ([shop/app.py:31]); ürün yoksa HTTP 404 döner ([shop/app.py:32-33]). Ürünün **veritabanındaki** fiyatı ile birlikte sunucu tarafındaki `Cart`’a eklenir ([shop/app.py:34]).\n6. `place_order` çağrılır ([shop/app.py:36]). Bu işlev tek bir veritabanı işlemi (`transaction`) içinde çalışır ([shop/orders.py:10-12], [shop/db.py:25-34]): işlem `BEGIN IMMEDIATE` ile başlar, hata olursa `ROLLBACK` yapılır, başarılı olursa `COMMIT` edilir.\n7. Önce `orders` tablosuna kullanıcı ID’si ve `cart.getSum()` toplamı ile sipariş satırı eklenir ([shop/orders.py:13-15]). Toplam fiyat × miktar, indirim ve varsayılan 500 cent kargo ile hesaplanır; toplam 10.000 cent (>100,00) üzeri kargo ücretsiz olur ([shop/cart.py:12-17]). Fiyatlar tam cent cinsinden tutulur ([shop/cart.py:1]).\n8. Her sepet ürünü için `UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?` ile stoğu düşmeye çalışılır ([shop/orders.py:18-20]). Eğer bir ürünün stoğu yetersizse `rowcount == 0` olur, `OutOfStock` fırlatılır ve **tüm işlem geri alınır**: hiç sipariş kaydı oluşturulmaz, hiçbir stok düşmez ([shop/orders.py:22-23], [shop/db.py:31-33]). Sunucu HTTP 409 “out of stock” döner ([shop/app.py:37-38]). Bu davranış [tests/test_shop.py:14-24] ile test edilmiş.\n9. Tüm stoğu yeterliyse `order_items` satırları kaydedilir ([shop/orders.py:24-26]), işlem commit’lenir ve yeni sipariş ID’si döner ([shop/orders.py:27], [shop/app.py:39]).\n10. Tarayıcı yanıtı değerlendirir: başarılıysa (HTTP 2xx) sepet temizlenir (`cart.clear()`, [static/shop.js:15]); başarısızsa “The order could not be placed” uyarısı gösterilir ([static/shop.js:16]).\n\nSonuç: “sepete eklemek” yalnızca tarayıcıda bir sayacı artırır; gerçek stok düşmesi ve sipariş kaydı, sipariş onaylandığında tek bir işlem içinde olur ve stoğu yetersizse hiçbir şey değişmez.",
   "evidence": [
    "templates/home.html:10-10",
-   "static/shop.js:1-4",
-   "static/shop.js:3-5",
-   "shop/app.py:26-38",
-   "static/shop.js:1-5"
+   "static/shop.js:3-4",
+   "static/shop.js:8-17",
+   "shop/app.py:26-27",
+   "shop/app.py:31-31",
+   "shop/app.py:32-33",
+   "shop/app.py:34-34",
+   "shop/app.py:36-36",
+   "shop/orders.py:10-12",
+   "shop/db.py:25-34",
+   "shop/orders.py:13-15",
+   "shop/cart.py:12-17",
+   "shop/cart.py:1-1",
+   "shop/orders.py:18-20",
+   "shop/orders.py:22-23",
+   "shop/db.py:31-33",
+   "shop/app.py:37-38",
+   "tests/test_shop.py:14-24",
+   "shop/orders.py:24-26",
+   "shop/orders.py:27-27",
+   "shop/app.py:39-39",
+   "static/shop.js:15-15",
+   "static/shop.js:16-16",
+   "shop/app.py:26-39",
+   "shop/cart.py:8-17",
+   "shop/orders.py:10-27",
+   "tests/test_shop.py:8-24"
   ]
  },
  {
@@ -188,46 +198,42 @@
   "problems": [],
   "way": "expert",
   "verdict": "no",
-  "seconds": 70.1,
-  "tokens": 44062,
+  "seconds": 66.5,
+  "tokens": 55713,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "No. The shop does not support credit card payments.\n\nI checked every file and searched for all payment-related terms (credit, card, payment, paypal, stripe, square, adyen, invoice, receipt, cvv, expiry, billing, gateway, merchant, cc_num). Nothing payment-related exists anywhere:\n\n- **Home page ([templates/home.html:10-14])**: The \"Place order\" button calls `checkout()` in `static/shop.js`, which sends only product IDs and quantities as JSON to `POST /api/orders` [static/shop.js:8-17]. No card number, expiry, CVV, or any payment details are collected or sent.\n- **Order creation ([shop/app.py:26-39])**: Creates an order row and reduces stock via `place_order()` [shop/orders.py:10-27]. It never touches payment. The `orders` table stores only `id`, `user_id`, and `total` [shop/db.py:10-11] — no payment status, provider, or card field exists in the schema.\n- **Dependencies**: `requirements.txt` only lists `flask>=3` [requirements.txt:1]. No payment library is installed.\n- **Tests** ([tests/test_shop.py:1-24]): Only test cart totals and out-of-stock order failure — no payment tests.\n- **Auth** ([shop/auth.py:1-29]): Only role checks, no payment logic.\n\nSo placing an order is effectively free — the cart total is computed and stored [shop/cart.py:12-18], but nothing is charged.",
+  "answer": "No, this project does not support payments by credit card.\n\n## What the code actually does for \"placing an order\"\n\n1. **Frontend** ([static/shop.js:8-17]): the `checkout()` function sends only `{ items: [{ id, quantity }, ...] }` to `/api/orders`. There is no card number, expiry, CVV, or any payment field at all.\n\n2. **Backend** ([shop/app.py:26-39]): `create_order()` looks up each product, builds a `Cart`, and calls `place_order()`. There is no payment processor call — no Stripe, no PayPal, no gateway — and no payment status stored.\n\n3. **Order creation** ([shop/orders.py:10-27]): `place_order()` inserts one `orders` row with `user_id` and `total` (in cents, from `cart.getSum()`), decrements product stock, and inserts `order_items`. The order record contains only a total amount — never how or whether it was paid for.\n\n4. **Database schema** ([shop/db.py:6-14]): tables are `users`, `products`, `orders`, `order_items`. The `orders` table has columns `id`, `user_id`, `total` — no payment method, no payment status, no card details.\n\n5. **Dependencies** ([requirements.txt:1]): only `flask>=3` — no payment library such as Stripe.\n\n6. **Tests** (`tests/test_shop.py`): tests cover cart totals and out-of-stock order failure. No payment tests exist.\n\n7. **README.md**: describes browsing products, filling a cart, placing orders, staff dashboard, monthly sales chart, SQLite storage. No mention of payments.\n\n## Conclusion\n\nThe shop records an order total and reduces stock, but it never collects or processes a credit card payment. A real payment step would need to be added: card input, a payment-provider integration, and recording a payment status on the order.\n",
   "evidence": [
-   "templates/home.html:10-14",
    "static/shop.js:8-17",
    "shop/app.py:26-39",
    "shop/orders.py:10-27",
-   "shop/db.py:10-11",
+   "shop/db.py:6-14",
    "requirements.txt:1-1",
-   "tests/test_shop.py:1-24",
-   "shop/auth.py:1-29",
-   "shop/cart.py:12-18"
+   "templates/home.html:14-14",
+   "tests/test_shop.py:1-24"
   ]
  },
  {
   "question": "Kim kullanıcı silebilir?",
   "problems": [],
   "way": "expert",
-  "verdict": "",
-  "seconds": 44.5,
-  "tokens": 21101,
+  "verdict": "yes",
+  "seconds": 36.6,
+  "tokens": 13920,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "## Kim kullanıcı silebilir?\n\nSadece **rolü `\"owner\"` olan kullanıcılar** başka kullanıcıları silebilir.\n\n### Nasıl çalışır (kod akışı)\n\nKullanıcı silme işlemi şu endpoint üzerinden yapılır:\n\n`DELETE /api/users/<int:user_id>` — [shop/app.py:57-63]\n\nBu işlem iki sıralı denetimden geçer:\n\n1. `@role_required(\"staff\")` — istek atan kullanıcının rolü en az `\"staff\"` olmalıdır ([shop/app.py:58], [shop/auth.py:10-20]). Roller şöyle sıralanır: `customer=0`, `staff=1`, `owner=9` ([shop/auth.py:7]). Bu denetimi geçebilen roller **staff** ve **owner**'dır.\n2. `if not is_owner(g.user): abort(403)` — sadece rolü `\"owner\"` olan kullanıcı geçer; `staff` rolündeki kullanıcılar 403 (yasak) alırlar ([shop/app.py:60-61], [shop/auth.py:27-29]).\n\n`is_owner` işlevi şu şekilde tanımlanmıştır:\n\n```python\ndef is_owner(user):\n    \"\"\"The owner may do everything, including deleting other users.\"\"\"\n    return user[\"role\"] == \"owner\"\n```\n\n([shop/auth.py:27-29])\n\nSilme işlemi veritabanında doğrudan çalışır:\n\n```python\ng.db.execute(\"DELETE FROM users WHERE id = ?\", (user_id,))\n```\n\n([shop/app.py:63])\n\n### Arayüzde görünürlük\n\n`templates/dashboard.html` içinde kullanıcı silme butonu yoktur; işlem doğrudan API üzerinden çağrılmalıdır.\n\n### Sonuç\n\n| Rol | Kullanıcı silebilir mi? |\n|-----|-------------------------|\n| customer | Hayır (ilk denetimde engellenir) |\n| staff | Hayır (ikinci denetimde 403 alınır) |\n| owner | Evet |\n\n### Açık noktalar\n\n- Kullanıcı silinirken ilgili siparişlerin veya diğer verilerin ne olacağı (cascade silme gibi bir davranış) kodda görünmemektedir; `DELETE FROM users` tek bir ifadedir.\n- Silme işlemi için açık bir transaksiya (`commit`/`rollback`) görünmemektedir; veritabanı sürücüsünün otomatik commit davranışına bağlı kalınabilir.\n",
+  "answer": "Sadece **owner rolündeki kullanıcılar** kullanıcı silebilir.\n\nKod akışı şöyle:\n\n- `DELETE /api/users/<int:user_id>` rotası [shop/app.py:57]’de tanımlı.\n- Rotanın üzerindeki `@role_required(\"staff\")` dekoratörü ([shop/app.py:58]) isteği atanın en az **staff** rolünde olmasını ister. Rollerin sırası: `customer: 0`, `staff: 1`, `owner: 9` ([shop/auth.py:7]).\n- Fonksiyonun içinde ek bir koruma var: `if not is_owner(g.user): abort(403)` ([shop/app.py:60]).\n- `is_owner` sadece `user[\"role\"] == \"owner\"` döner ([shop/auth.py:27-29]).\n\nSonuç:\n\n| Rol | Silebilir mi? | Neden |\n|-----|---------------|-------|\n| owner | **Evet** | Hem rol kontrolü geçer hem `is_owner` true döner. |\n| staff | Hayır | Rol kontrolü geçer, ama `is_owner` false → 403. |\n| customer | Hayır | `@role_required(\"staff\")` engeller → 403. |\n| Giriş yapmamış | Hayır | `g.user` None → 401. |\n\nBaşarılı silmede `DELETE FROM users WHERE id = ?` çalışır ve `204 No Content` dönülür ([shop/app.py:62-63]). Kodda ayrı bir işlem (transaction) veya geri alma bloğu görünmüyor; tek SQL ifadesi veritabanı tarafında zaten atomiktir.\n\nEvidence:\n- [shop/app.py:57-63]\n- [shop/auth.py:7-9] [shop/auth.py:27-29]",
   "evidence": [
-   "shop/app.py:57-63",
+   "shop/app.py:57-57",
    "shop/app.py:58-58",
-   "shop/auth.py:10-20",
    "shop/auth.py:7-7",
-   "shop/app.py:60-61",
+   "shop/app.py:60-60",
    "shop/auth.py:27-29",
-   "shop/app.py:63-63",
-   "shop/auth.py:7-9",
-   "shop/auth.py:10-24",
-   "templates/dashboard.html:1-26"
+   "shop/app.py:62-63",
+   "shop/app.py:57-63",
+   "shop/auth.py:7-9"
   ]
  },
  {
@@ -235,48 +241,40 @@
   "problems": [],
   "way": "expert",
   "verdict": "",
-  "seconds": 140.5,
-  "tokens": 48229,
+  "seconds": 113.8,
+  "tokens": 26365,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "# Corner Shop — repo açıklaması\n\nBu depo **Flask** ile yazılmış küçük bir web mağazasıdır. READMEによると değil, README.md'ye göre FixCrew denemek için yapılmış ve production'a tayin edilmemesi gerektiğini açıkça belirtir. [README.md:1-3]\n\n## Nasıl çalıştırılır\n\n```bash\nflask --app shop.app run\n```\n\nTek bağımlılık `flask>=3`. [requirements.txt:1]\n\n## Ne işe yarar\n\n- Müşteriler ürünlere göz atar, sepet doldurur ve sipariş verir. [README.md:5]\n- Personel paneli üzerinden siparişleri görür, sipariş iptal eder ve stoku kontrol eder.\n- Veri SQLite veritabanında (`shop.sqlite`) saklanır. [README.md:8]\n\nNot: README \"dashboard shows a monthly sales chart\" ve \"staff manage products\" der, ancak kodda `dashboard.html` içinde grafik yok ve ürün ekleme/düzenleme arayüzü yok. Sadece stok görüntüleme, sipariş iptali ve kullanıcı silme işlemleri var.\n\n## Klasör yapısı\n\n```\nshop/        # Flask uygulaması: app.py, auth.py, cart.py, db.py, orders.py, __init__.py\nstatic/      # style.css, shop.js\ntemplates/   # home.html, dashboard.html\ntests/       # test_shop.py\n```\n\n## Rotalar (`shop/app.py`)\n\n| Rota | Metod | Gerekli rol | Ne yapar |\n|------|-------|-------------|----------|\n| `/` | GET | herkes | Stok-positive ürünleri listeler, `home.html` render eder [shop/app.py:20-23] |\n| `/api/orders` | POST | customer | Sepeti siparişe çevirir, stok azaltır [shop/app.py:26-39] |\n| `/dashboard` | GET | staff | Son 50 sipariş ve tüm ürünleri gösterir [shop/app.py:42-47] |\n| `/api/orders/<id>` | DELETE | staff | Siparişi iptal eder, stoku geri iade eder [shop/app.py:50-54] |\n| `/api/users/<id>` | DELETE | owner | Kullanıcıyı siler (sadece owner) [shop/app.py:57-63] |\n\nHer istek başında `load_user` çalışır: SQLite bağlantısı açılır ve oturumdaki `user_id` ile kullanıcı yüklenir. [shop/app.py:12-18]\n\n## Yetkilendirme (`shop/auth.py`)\n\nRoller sayısal olarak sıralı: `customer: 0`, `staff: 1`, `owner: 9`. [shop/auth.py:7]\n\n- `role_required(role)` — kullanıcının rolü istenen rolden az değilse istekleri reddeder (401 giriş yok, 403 yetki yok). [shop/auth.py:10-24]\n- `is_owner(user)` — sadece `owner` rolünü kabul eder. [shop/auth.py:27-29]\n\n## Sepet (`shop/cart.py`)\n\nFiyatlar tam centtir, yani yuvalama hatası yok. [shop/cart.py:1]\n\n- `add(product_id, price, quantity=1)` — ürünü ekler veya miktarını artırır. [shop/cart.py:8-10]\n- `getSum(discount=0.0, *, shipping=500)` — toplamı cent cinsinden döndürür. Varsayılan kargo 500 cent. Toplam **10.000 centin üstündeyse** kargo ücretsiz olur. [shop/cart.py:12-18]\n\nKodla README küçük bir uyuşmazlık var: README \"shipping is free from 100.00 upwards\" der, ancak kodda koşul `total > 10_000` dir, tam 100.00 (=10_000 cent) kargo ücretsiz **değildir**.\n\n## Sipariş (`shop/orders.py`)\n\n`place_order(connection, user_id, cart)` tek bir veritabanı işlemi (transaction) içinde çalışır:\n1. `orders` tablosuna satır ekler, `total` olarak sepet toplamını yazar. [shop/orders.py:13-16]\n2. Her ürün için stoğu azaltır: `UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?` — eğer stok yetersizse satır etkilenen yok ve `OutOfStock` fırlatılır. [shop/orders.py:17-23]\n3. `order_items` bağlantı satırlarını ekler. [shop/orders.py:24-26]\n\nİşlem `shop/db.py`'deki `transaction` bağlam yöneticisiyle sarılmıştır: `BEGIN IMMEDIATE`, başarılı olursa `COMMIT`, hata olursa `ROLLBACK`. [shop/db.py:25-34] Bu sayede stok azaltımı ve sipariş kaydı atomik — biri başarısız olursa hiçbir şey değişmez. [tests/test_shop.py:14-24]\n\n`cancel_order(connection, order_id)` siparişteki ürünlerin stoğunu geri eder ve siparişi siler; docstring'te \"runs without a transaction\" yazıyor, yani ayrı bir `BEGIN/COMMIT` bloğu içinde **çalışmıyor**. [shop/orders.py:30-41]\n\n## Veritabanı (`shop/db.py`)\n\nSQLite (`shop.sqlite`), `isolation_level=None` (otomatik onay modu), `PRAGMA foreign_keys = ON`. Her bağlantıda şema oluşturulur: `users`, `products`, `orders`, `order_items`. [shop/db.py:6-22]\n\n## Ön yüz\n\n- `templates/home.html` — ürün listesi, \"Add to cart\" düğmeleri ve \"Place order\" düğmesi. [templates/home.html:1-17]\n- `templates/dashboard.html` — son siparişler tablosu (iptal düğmesiyle), stok listesi, ürün filtreleme giriş alanı. [templates/dashboard.html:1-26]\n- `static/shop.js` — sepeti bellekte tutar, `/api/orders` endpoint'ine gönderir, sipariş iptali ve stok filtreleme işlemlerini yapar. [static/shop.js:1-29]\n- `static/style.css` — minimal stil. [static/style.css:1-2]\n\n## Testler\n\n`tests/test_shop.py` pytest ile iki test içerir:\n1. Sepet toplamı + varsayılan kargo: 2×2000 = 4000 + 500 = 4500 cent. [tests/test_shop.py:8-11]\n2. Stok yetersizse siparişin hiçbir şeyi değiştirmediği (rollback). [tests/test_shop.py:14-24]\n\n## Dikkat edilmesi gerekenler\n\n- `app.secret_key` sabit bir örnek değeri: `\"only-for-the-example\"` — production için uygun değil. [shop/app.py:9]\n- `cancel_order` işleminin transaction içinde çalışmadığına dikkat edilmeli; birden fazla stok güncellemesi tek işlem altında değil.\n\n## Veri akışı özeti\n\nMüşteri sepete ekler → JavaScript `/api/orders`'a JSON gönderir → Flask `Cart` oluşturur, ürünleri veritabanından fiyatlarıyla yükler → `place_order` tek transaction içinde siparişi kaydeder ve stoğu azaltır (yetersizse geri alır) → 201 döner. Personel dashboard'da siparişleri görür ve iptal edebilir; owner kullanıcı silebilir.",
+  "answer": "## Bu repo nedir?\n\n**Corner Shop**, küçük bir web mağaza örneği. README'den: \"FixCrew denemek için yapıldı, production'a dağıtılmamalı.\" [README.md:1-3]\n\nİşleyiş kısaca:\n- Müşteriler ürünlere bakar, sepete ekler ve sipariş verir. [README.md:5]\n- Personel paneliyle ürün stoklarını görür ve siparişleri iptal eder. [README.md:6]\n- Veriler SQLite veritabanında tutulur. [README.md:8]\n\n## Nasıl başlatılır\n\nGerekli paket: `flask>=3` [requirements.txt:1]\n\n```\nflask --app shop.app run\n```\n\n## Ana parçalar ve veri akışı\n\n| Dosya | İş |\n|---|---|\n| `shop/app.py` | Flask uygulaması ve tüm HTTP rotaları |\n| `shop/cart.py` | `Cart` sınıfı: sepete ekleme ve toplam hesaplama (tutarlar cent cinsinden) |\n| `shop/orders.py` | `place_order`, `cancel_order`, `OutOfStock` hata sınıfı |\n| `shop/auth.py` | Rolleri (`customer`, `staff`, `owner`) ve yetki kontrol decoratorları |\n| `shop/db.py` | SQLite bağlantısı, tablo şeması ve `transaction` context manager'ı |\n| `static/shop.js` | Tarayıcı tarafı: sepete ekle, checkout, sipariş iptal, ürün filtrele |\n| `templates/home.html` | Mağaza sayfası |\n| `templates/dashboard.html` | Personel paneli |\n| `static/style.css` | Basit stiller |\n| `tests/test_shop.py` | pytest testleri |\n\n### Rotalar (`shop/app.py`)\n\nHer istek önce `load_user` ile veritabanını bağlar ve oturumdaki kullanıcıyı yükler. [shop/app.py:12-18]\n\n- **GET /** — Stok pozitif olan ürünleri listeler, `home.html` render eder. [shop/app.py:20-23]\n- **POST /api/orders** — `customer` rolü gerekli. JSON'dan `items` alır, her ürünü veritabanından çeker, sepete ekler ve `place_order` çağırır. Stok yoksa `409`; başarılıysa `201` ve order id döner. [shop/app.py:26-39]\n- **GET /dashboard** — `staff` rolü gerekli. Son 50 sipariş ve tüm ürünler gösterilir. [shop/app.py:42-47]\n- **DELETE /api/orders/<int:order_id>** — `staff` gerekli. `cancel_order` ile sipariş silinir ve stok iade edilir. [shop/app.py:50-54]\n- **DELETE /api/users/<int:user_id>** — `staff` gerekli, ancak sadece `owner` rolündeki kullanıcı başka kullanıcı silebilir (aksi halde `403`). [shop/app.py:57-63]\n\n### Sepet ve fiyat (`shop/cart.py`)\n\n- Fiyatlar **tam sayı cent** olarak tutulur, yuvarlama hatası yok. [shop/cart.py:1]\n- `getSum(discount=0.0, *, shipping=500)`: ürün fiyatı × miktar toplamı, indirim uygulanır, varsayılan kargo 500 cent (=5.00). Toplam **10.000 centin üstünde** (>100.00) kargo ücretsiz. [shop/cart.py:12-18]\n\nDikkat: docstring \"100.00'den itibaren ücretsiz\" der, ama kodda sınır **dahil değil** (`>`), tam olarak 100.00'de kargo ücretli kalır.\n\n### Sipariş oluşturma ve stok (`shop/orders.py`)\n\n`place_order` tek bir veritabanı işlemi içinde çalışır:\n\n1. Sipariş satırını ekler.\n2. Her ürün için `UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?` çalıştırır.\n3. Eğer satır etkilenmezse (stok yetersiz), `OutOfStock` fırlatır ve tüm işlem geri alınır (`ROLLBACK`).\n4. Başarılıysa `COMMIT`.\n\n`transaction` context manager `BEGIN IMMEDIATE` başlatır, hata olursa `ROLLBACK`, yoksa `COMMIT` eder. [shop/db.py:25-34]\n\n`cancel_order` ise **işlem dışında** çalışır (docstring bunu onaylar): sipariş öğelerini okur, stokları iade eder, sonra `order_items` ve `orders` satırlarını siler. [shop/orders.py:30-41]\n\n### Yetkiler (`shop/auth.py`)\n\n- `ROLES = {\"customer\": 0, \"staff\": 1, \"owner\": 9}`. [shop/auth.py:7]\n- `role_required(role)`: oturum yoksa `401`, rol yetersizse `403`. [shop/auth.py:10-24]\n- `is_owner(user)`: sadece `\"owner\"` rolü her şeyi yapabilir, kullanıcı silme dahil. [shop/auth.py:27-29]\n\n## Depolama\n\nSQLite (`shop.sqlite`), `isolation_level=None` (otomatik commit kapalı, manuel transaction), `foreign_keys = ON`. Her bağlantıda şema oluşturulur (`CREATE TABLE IF NOT EXISTS`):\n\n- `users(id, email, role)`\n- `products(id, name, price, stock CHECK(stock >= 0))`\n- `orders(id, user_id, total)`\n- `order_items(order_id, product_id, quantity)`\n\n[shop/db.py:6-22]\n\n## Testler\n\n`tests/test_shop.py` iki test içerir:\n\n1. Sepet toplamı: `2000 × 2 = 4000` + kargo `500` = `4500` cent. [tests/test_shop.py:8-11]\n2. Stok yetersiz olduğunda `place_order` hiçbir şey değiştirmez: stok geri yüklenir ve `orders` tablosu boş kalır (transaction rollback). [tests/test_shop.py:14-23]\n\n## Beyanlarla kod arasındaki dikkat edilmesi gerekenler\n\n- README: \"Dashboard aylık satış grafiği gösterir.\" Kodda (`dashboard.html`) grafik yok; sadece son sipariş tablosu ve stok listesi var.\n- README: \"Personel ürün ve siparişleri yönetir.\" Dashboard'da ürün ekleme/düzenleme yok; sadece stok görüntüleme ve sipariş iptali var.\n- `cart.getSum` docstring: kargo \"100.00'den itibaren ücretsiz\", ama kodda sınır `>` olduğu için tam olarak 100.00'de kargo ücretli.\n\nÖzetle: basit, tek dosyalık mantıkla hazırlanmış bir Flask mağaza örneği; sepete ekleme, sipariş verme (stokluysa), iptal ve personel paneli işlevleri içerir; veritabanı SQLite ve testler pytest ile yazılmıştır.",
   "evidence": [
    "README.md:1-3",
-   "requirements.txt:1-1",
    "README.md:5-5",
+   "README.md:6-6",
    "README.md:8-8",
+   "requirements.txt:1-1",
+   "shop/app.py:12-18",
    "shop/app.py:20-23",
    "shop/app.py:26-39",
    "shop/app.py:42-47",
    "shop/app.py:50-54",
    "shop/app.py:57-63",
-   "shop/app.py:12-18",
+   "shop/cart.py:1-1",
+   "shop/cart.py:12-18",
+   "shop/db.py:25-34",
+   "shop/orders.py:30-41",
    "shop/auth.py:7-7",
    "shop/auth.py:10-24",
    "shop/auth.py:27-29",
-   "shop/cart.py:1-1",
-   "shop/cart.py:8-10",
-   "shop/cart.py:12-18",
-   "shop/orders.py:13-16",
-   "shop/orders.py:17-23",
-   "shop/orders.py:24-26",
-   "shop/db.py:25-34",
-   "tests/test_shop.py:14-24",
-   "shop/orders.py:30-41",
    "shop/db.py:6-22",
-   "templates/home.html:1-17",
-   "templates/dashboard.html:1-26",
-   "static/shop.js:1-29",
-   "static/style.css:1-2",
    "tests/test_shop.py:8-11",
-   "shop/app.py:9-9",
-   "README.md:1-10",
-   "shop/app.py:1-63",
+   "tests/test_shop.py:14-23",
+   "README.md:1-8",
+   "shop/app.py:20-63",
    "shop/cart.py:1-18",
-   "shop/orders.py:1-41",
-   "shop/auth.py:1-29",
-   "shop/db.py:1-34",
+   "shop/orders.py:10-41",
+   "shop/auth.py:7-29",
+   "shop/db.py:6-34",
    "tests/test_shop.py:1-24"
   ]
  },
@@ -284,30 +282,32 @@
   "question": "What happens when a product is out of stock while ordering?",
   "problems": [],
   "way": "expert",
-  "verdict": "",
-  "seconds": 40.2,
-  "tokens": 23112,
+  "verdict": "yes",
+  "seconds": 44.0,
+  "tokens": 21332,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "## What happens when a product is out of stock while ordering\n\nThe order fails completely and **nothing is persisted** — no order row is created and no stock is reduced. The customer receives an HTTP **409 Conflict** with body `{\"error\": \"out of stock\"}`.\n\n### Step by step flow\n\n1. **Request** — `POST /api/orders` with a JSON list of items ([shop/app.py:26]).\n2. **Cart building** — `create_order()` looks up each product by id and adds it to a `Cart` ([shop/app.py:29-34]). Stock is **not** checked at this point.\n3. **Placing the order** — `place_order(g.db, g.user[\"id\"], cart)` runs inside `with transaction(connection):`, which begins `BEGIN IMMEDIATE` ([shop/db.py:28], [shop/orders.py:12]).\n4. **Order row inserted** — an `orders` row is created ([shop/orders.py:13-16]).\n5. **Stock deduction attempted** — for each cart item:\n   ```sql\n   UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?\n   ```\n   ([shop/orders.py:18-21]). If there isn't enough stock, this affects **0 rows**.\n6. **Exception raised** — when `changed.rowcount == 0`, `place_order` raises `OutOfStock(product_id)` ([shop/orders.py:22-23]).\n7. **Rollback** — the exception leaves the `transaction` block, so `transaction()` executes `ROLLBACK` ([shop/db.py:31-33]). This undoes both the `orders` insert and any stock deductions already made in that transaction.\n8. **Response** — `create_order()` catches `OutOfStock` and returns `jsonify(error=\"out of stock\"), 409` ([shop/app.py:37-38]).\n\n### Evidence\n\n- [shop/app.py:26-39] — the endpoint catches `OutOfStock` and answers 409.\n- [shop/orders.py:10-27] — `place_order` raises `OutOfStock` when the conditional `UPDATE` touches no rows, all inside one transaction.\n- [shop/db.py:26-33] — the transaction context manager rolls back on any exception.\n- [tests/test_shop.py:14-24] — the test confirms that after a failed order, stock is unchanged (`stock == 5`) and no order row exists (`count(*) FROM orders == 0`).\n\n### One nuance\n\nThe `OutOfStock` exception carries the `product_id` of the missing item ([shop/orders.py:6],23), but `create_order()` does not return it to the client — it just sends the generic message `\"out of stock\"` ([shop/app.py:38]). So the caller knows an item was unavailable, but not which one.",
+  "answer": "When a product is out of stock while ordering, the whole order is rejected and nothing is persisted: no order row, no order_items rows, and no stock decrements. The customer receives an HTTP 409 response with `{\"error\": \"out of stock\"}`.\n\nExact flow, verified against the code:\n\n1. **Request** — `POST /api/orders` ([shop/app.py:26]) builds a `Cart` from the requested items, looking each product up by id ([shop/app.py:29-34]).\n\n2. **Placing** — it calls `place_order(g.db, g.user[\"id\"], cart)` ([shop/app.py:36]), which runs inside `transaction(connection)` ([shop/orders.py:12]). That helper starts `BEGIN IMMEDIATE` and either commits everything or rolls back ([shop/db.py:26-33]).\n\n3. **Atomic stock check** — for each cart item, `place_order` runs:\n   ```sql\n   UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?\n   ```\n   ([shop/orders.py:18-21]). The `AND stock >= ?` makes the decrement happen only if enough stock exists. If `rowcount == 0`, it raises `OutOfStock(product_id)` ([shop/orders.py:22-23]).\n\n4. **Rollback on failure** — raising `OutOfStock` inside the `transaction` block triggers `ROLLBACK` ([shop/db.py:31-32]), undoing the `INSERT INTO orders` and any stock already decremented. The exception propagates to `create_order`, which catches it and returns `jsonify(error=\"out of stock\"), 409` ([shop/app.py:37-38]).\n\n5. **Success path** — if every item has enough stock, `order_items` rows are inserted ([shop/orders.py:24-26]) and the transaction commits ([shop/db.py:34]), returning `{\"id\": order_id}` with HTTP 201 ([shop/app.py:39]).\n\n**Proof from the test:** `test_failed_order_changes_nothing` ([tests/test_shop.py:14-24]) places an order for a product with stock 0 and asserts that afterward stock is unchanged and `count(*) FROM orders` is 0.\n\nThe home page also hides out-of-stock items: `GET /` selects only `WHERE stock > 0` ([shop/app.py:22]).\n\nEvidence:\n- [shop/app.py:26-39] — order creation and 409 handling\n- [shop/orders.py:10-27] — transactional stock decrement and OutOfStock raise\n- [shop/db.py:25-34] — BEGIN IMMEDIATE / ROLLBACK / COMMIT\n- [tests/test_shop.py:14-24] — failed order changes nothing\n- [shop/app.py:20-23] — home page filters stock > 0\n",
   "evidence": [
    "shop/app.py:26-26",
    "shop/app.py:29-34",
-   "shop/db.py:28-28",
+   "shop/app.py:36-36",
    "shop/orders.py:12-12",
-   "shop/orders.py:13-16",
+   "shop/db.py:26-33",
    "shop/orders.py:18-21",
    "shop/orders.py:22-23",
-   "shop/db.py:31-33",
+   "shop/db.py:31-32",
    "shop/app.py:37-38",
+   "shop/orders.py:24-26",
+   "shop/db.py:34-34",
+   "shop/app.py:39-39",
+   "tests/test_shop.py:14-24",
+   "shop/app.py:22-22",
    "shop/app.py:26-39",
    "shop/orders.py:10-27",
-   "shop/db.py:26-33",
-   "tests/test_shop.py:14-24",
-   "shop/orders.py:6-6",
-   "shop/app.py:38-38",
-   "shop/db.py:25-34"
+   "shop/db.py:25-34",
+   "shop/app.py:20-23"
   ]
  },
  {
@@ -315,18 +315,24 @@
   "problems": [],
   "way": "expert",
   "verdict": "",
-  "seconds": 92.5,
-  "tokens": 21067,
+  "seconds": 64.2,
+  "tokens": 21942,
   "models": [
    "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
   ],
-  "answer": "Sepette indirim, `Cart.getSum()` metoduyle hesaplanıyor. Tüm mantık şu kod parçasında:\n\n```python\n# [shop/cart.py:12-18]\ndef getSum(self, discount: float = 0.0, *, shipping: int = 500) -> int:\n    total = sum(price * quantity for price, quantity in self.items.values())\n    total = int(total * (1 - discount))\n    if total > 10_000:\n        shipping = 0\n    return total + shipping\n```\n\n### Adım adım hesaplama\n\n1. **Ara toplam** = sepetteki her ürünün `fiyat × adet` toplamı.\n2. **İndirim** = `ara_toplam × (1 − indirim)`. İndirim bir kesirdir; örneğin `%10` indirim için `0.10` verilir.\n3. Sonuç `int()` ile santiye cinsinden tam sayıya indirilir (kesme/yuvarlama yok).\n4. **Kargo ücreti** varsayılan `500` santidir. Ancak indirim sonrası toplam `10_000` santiden (100,00) büyükse kargo ücretsiz olur (`shipping = 0`).\n5. Döndürülen değer = indirimli toplam + kargo.\n\n### Önemli kurallar\n\n- **Varsayılan indirim sıfırdır.** `getSum()` parametresiz çağrıldığında indirim yoktur.\n- Sipariş oluşturulurken ([shop/orders.py:14]) `cart.getSum()` parametresiz çağrıldığından, gerçek sipariş akışında indirim kullanılmıyor.\n- Fiyatlar santiye cinsinden tutulur ([shop/cart.py:1]), dolayısıyla yuvarlama hatası yok ama `int()` ile alt santo kesebilir.\n- Ücretsiz kargo eşiği indirimden sonraki toplamı kontrol eder (`> 10_000`, eşit değil).\n\n### Örnek\n\nİki adet 2000 santilik ürün (ara toplam 4000 sant):\n\n| İndirim | Ara toplam | Kargo | Sonuç |\n|---------|------------|-------|-------|\n| 0.00 | 4000 | 500 | 4500 |\n| 0.10 (%10) | 3600 | 500 | 4100 |\n| 0.50 (%50) | 2000 | 500 | 2500 |\n\nBu davranış [tests/test_shop.py:8-11] ile doğrulanıyor (indirim yok, kargo dahil 4500 sant bekleniyor).\n",
+  "answer": "# Sepette indirim nasıl hesaplanıyor?\n\n## Kısa yanıt\n\nİndirim `shop/cart.py` dosyasındaki `Cart.getSum()` metodunda hesaplanır. Metod sepetteki ürünleri fiyat × miktar olarak toplar, ardından `total * (1 - discount)` formülüyle indirim oranını uygular, sonucu `int()` ile tam cente yuvarlar (düşürür) ve son olarak kargo ücretini ekler. Toplam 10.000 centin (100,00) üzerindeyse kargo ücretsiz olur.\n\n## Kod akışı\n\n[shop/cart.py:12-18]:\n\n```python\ndef getSum(self, discount: float = 0.0, *, shipping: int = 500) -> int:\n    total = sum(price * quantity for price, quantity in self.items.values())\n    total = int(total * (1 - discount))\n    if total > 10_000:\n        shipping = 0\n    return total + shipping\n```\n\nAdımlar:\n\n1. **Sepet toplamı:** Tüm ürünlerin `price * quantity` değerleri toplanır. Fiyatlar zaten cent cinsinden tam sayıdır ([shop/cart.py:1]), bu yüzden bu adımda yuvarlama hatası yoktur.\n2. **İndirim uygulanır:** `total * (1 - discount)`. `discount` bir kesirdir; örneğin `0.10` yüzde 10, `0.25` yüzde 25 indirim anlamına gelir. [shop/cart.py:15]\n3. **Yuvarlama:** Sonuç `int()` ile tam sayıya indirilir — kesirli centler atılır, yukarı yuvarlanmaz. [shop/cart.py:15]\n4. **Kargo eklenir:** Varsayılan kargo 500 cent (5,00). Eğer indirim sonrası toplam **10.000 centten büyükse** kargo 0 olur (ücretsiz kargo). [shop/cart.py:16-17]\n5. **Sonuç:** İndirimli toplam + kargo döndürülür. [shop/cart.py:18]\n\n## Önemli kurallar\n\n- **Koşul \"büyükten\" (`>`):** Toplamı tam olarak 10.000 cent (100,00) olan bir sepet hala 500 cent kargo öder.\n- **Farklı ürünler için tek bir indirim:** `discount` parametresi sepetin tamamına tek bir oran olarak uygulanır; ürün bazlı farklı indirimler yoktur.\n- **Kredi kartı / para birimi:** Depoda para birimi adı yok; tüm tutarlar \"cent\" olarak ifade edilir.\n\n## Şu anki durumu (hiçbir yer çağrılmıyor)\n\n`discount` parametresi sınıfta tanımlı olsa da, sipariş oluştururken `place_order` metodu `cart.getSum()`'u **varsayılan parametrelerle** çağırır ([shop/orders.py:14]), yani `discount = 0.0`. Aynı şekilde `/api/orders` endpoint'i ([shop/app.py:36]) indirim oranı geçirmez. Sonuç olarak indirim şu an **kullanılmıyor**, sadece metodun imzasında var.\n\n## Test örneği\n\n[tests/test_shop.py:8-11]:\n\n```python\ndef test_sum_with_shipping():\n    cart = Cart()\n    cart.add(1, 2_000, 2)\n    assert cart.getSum() == 4_500\n```\n\nBurada 2 adet 2.000 centlik ürün (4.000 cent toplam) varsa, indirim yok ve kargo 500, sonuç 4.500 cent olur.\n\n## Hesaplama örneği\n\nSepette 2 adet 2.000 centlik ürün varsa (toplam 4.000 cent):\n\n- İndirim yok: `4000 + 500 = 4500` cent\n- %10 indirim (`discount=0.10`): `int(4000 × 0.9) = 3600`, kargo 500 → **4100 cent**\n- %10 indirim ve toplam 12.000 centlik bir sepet: `int(12000 × 0.9) = 10800`, 10.000'den büyük olduğu için kargo 0 → **10800 cent**\n\n## Açık nokta\n\nFront-end (`static/shop.js`) veya API (`POST /api/orders`) üzerinden indirim oranı gönderip sepete uygulamak için hiçbir parametre veya arayüz bulunamadı; indirim şu an yalnızca `Cart.getSum()`'un opsiyonel parametresi olarak var.",
   "evidence": [
    "shop/cart.py:12-18",
-   "shop/orders.py:14-14",
    "shop/cart.py:1-1",
+   "shop/cart.py:15-15",
+   "shop/cart.py:16-17",
+   "shop/cart.py:18-18",
+   "shop/orders.py:14-14",
+   "shop/app.py:36-36",
    "tests/test_shop.py:8-11",
-   "shop/orders.py:10-27"
+   "shop/cart.py:1-18",
+   "shop/orders.py:10-27",
+   "shop/app.py:26-39"
   ]
  }
 ]

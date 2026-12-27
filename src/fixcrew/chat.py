@@ -12,8 +12,9 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
+from fixcrew.citations import tidy
 from fixcrew.index import RepoIndex
 from fixcrew.language import EAST_ASIAN, is_turkish
 from fixcrew.llm import ModelClient
@@ -47,19 +48,28 @@ THINKING_WORDS = re.compile(
     r"summari\w*|happens?|ne olur|hata\w*|bug\w*)\b",
     re.I,
 )
-# "path:12", "path:12-20", or a bracketed list such as "[a.py:1-2, 5-6; b.py:9]".
-PLACE = re.compile(
-    r"(?:(?P<path>[\w@./()-]*\w\.\w+):|(?<=[\s,;]))L?(?P<start>\d+)(?:-L?(?P<end>\d+))?"
-)
-CITATION = re.compile(
-    r"`?\[`?[\w@./()-]*\w\.\w+:L?\d+[^\]\n]*\]`?(?!\()|`?\b[\w@./-]*\w\.[a-zA-Z]+:\d+(?:-\d+)?\b`?"
-)
-REMOVED = "\0"  # Stands for a citation that was not true, until the text is tidied up.
-EMPTY_BRACKETS = re.compile(r"[ \t]*\((?:\0[\s,;]*)+\)|[ \t]+\0(?=[.,;:\s]|$)")
 # Fields of the form that a model repeats at the end of its answer.
 FORM_FIELDS = re.compile(
     r"(?:\n[ \t]*[*_`]*(?:verdict|followed_code|missing|evidence)[*_`]*[ \t]*:[^\n]*\s*)+\Z", re.I
 )
+
+# Models often write "none" where they should leave a field empty.
+NOTHING = re.compile(
+    r"[\W_]*(?:empty|none|nothing(?: is)?(?: missing)?|no|null|nil|n/?a|not applicable|"
+    r"yok|boş|hiç|hiçbiri|hiçbir şey(?: yok)?|eksik(?: bir şey)? yok|eksik kalan(?: bir şey)? yok)?"
+    r"[\W_]*",
+    re.I,
+)
+
+
+def _or_empty(text: object) -> object:
+    """Only an answer that says nothing else counts as empty, so no real gap is ever hidden."""
+    if text is None:
+        return ""
+    if not isinstance(text, str):
+        return text  # Pydantic explains to the model what is wrong.
+    text = re.sub(r"</?missing>", "", text).strip()
+    return "" if NOTHING.fullmatch(text) else text
 
 
 class Evidence(CodeRef):
@@ -78,7 +88,14 @@ class ExpertAnswer(BaseModel):
     followed_code: Annotated[
         bool, Field(description="True if you worked out behaviour by following the code")
     ] = False
-    missing: Annotated[str, Field(description="What you could not find out, or empty")] = ""
+    missing: Annotated[
+        str,
+        BeforeValidator(_or_empty),
+        Field(
+            description="Only what you could not find out. Leave it empty if nothing is open: do "
+            "not write 'none', and do not describe here what you did"
+        ),
+    ] = ""
 
 
 class Source(BaseModel):
@@ -327,24 +344,16 @@ class RepoChat:
 
     def _check_citations(self, text: str, box: Toolbox) -> tuple[str, list[Source]]:
         """Keep citations that point to lines the model has seen and remove the others."""
-        sources: dict[tuple[str, int, int], Source] = {}
 
-        def replace(match: re.Match[str]) -> str:
-            kept = []
-            path = ""
-            for part in PLACE.finditer(match[0]):
-                path = self._full_path(part["path"], box) if part["path"] else path
-                start = int(part["start"])
-                end = int(part["end"] or start)
-                if path not in self.index.reader.files or not 1 <= start <= end:
-                    continue
-                if box.was_seen(CodeRef(path=path, start_line=start, end_line=end)):
-                    sources.setdefault((path, start, end), self._source(path, start, end))
-                    kept.append(f"[{path}:{start}" + (f"-{end}]" if end > start else "]"))
-            return " ".join(kept) or REMOVED
+        def check(path: str, start: int, end: int) -> str | None:
+            path = self._full_path(path, box)
+            if path not in self.index.reader.files:
+                return None
+            ref = CodeRef(path=path, start_line=start, end_line=end)
+            return path if box.was_seen(ref) else None
 
-        text = EMPTY_BRACKETS.sub("", CITATION.sub(replace, FORM_FIELDS.sub("", text)))
-        return text.replace(REMOVED, ""), list(sources.values())
+        text, places = tidy(FORM_FIELDS.sub("", text), check)
+        return text, [self._source(place.path, place.start, place.end) for place in places]
 
     def _full_path(self, path: str, box: Toolbox) -> str:
         """Models often shorten a path. Accept it if only one file they have read fits."""

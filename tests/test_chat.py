@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from fixcrew.chat import NEEDS_EXPERT, RepoChat, choose_way, trim_history
+from fixcrew.chat import NEEDS_EXPERT, ExpertAnswer, RepoChat, choose_way, trim_history
 from fixcrew.index import RepoIndex
 from fixcrew.llm import Completion, ToolCall
 from fixcrew.ports import ServiceError
@@ -156,3 +156,31 @@ def test_old_turns_are_forgotten_when_the_budget_is_full():
     turns = [(f"q{n}", "x" * 400) for n in range(10)]
     kept = [message["content"] for message in trim_history(turns, 350) if message["role"] == "user"]
     assert kept == ["q7", "q8", "q9"]
+
+
+@pytest.mark.parametrize(
+    "nothing",
+    ["", "Yok", "yok.", "(yok)", "none", "None.", "N/A", "-", "empty", "</missing>", "**Yok**",
+     None, "Eksik yok", "Hiçbir şey yok", "Nothing is missing."],
+)  # fmt: skip
+def test_nothing_missing_is_shown_as_nothing(nothing):
+    assert ExpertAnswer(answer="a", verdict="yes", evidence=[], missing=nothing).missing == ""
+
+
+@pytest.mark.parametrize(
+    "gap",
+    ["Yok, ama ayar dosyasını okuyamadım", "None of the tests cover refunds", "No tests exist",
+     "Yokluk durumu belli değil", "Kupon kodu yok"],
+)  # fmt: skip
+def test_a_real_gap_is_never_hidden(gap):
+    assert ExpertAnswer(answer="a", verdict="yes", evidence=[], missing=gap).missing == gap
+
+
+def test_answers_keep_their_code_samples(index):
+    sample = "```python\nx = data[self.n:3]  # [shop/db.py:30]\n```"
+    text = f"See [[shop/db.py:30]]([shop/db.py:30]).\n\n{sample}"
+    model = FakeModel(
+        ("read_file", {"path": "shop/db.py"}), expert(text, [("shop/db.py", 25, 34)], "yes")
+    )
+    answer = RepoChat(index, model).ask("ACID kullanıyor mu?")
+    assert answer.text == f"See [shop/db.py:30].\n\n{sample}"
