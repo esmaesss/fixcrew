@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-113, FR-67 ile FR-91). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-114, FR-67 ile FR-93). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -128,6 +128,8 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-89** Rehber örneklerdeki birimi koddan alır, repoda yazmayan bir para birimi eklemez, koddaki açıklamaları kodla karşılaştırır ve çelişkiyi söyler. (K-111)
 - **FR-90** `/ask` cevabının altında süre, token ve cevap veren modeller yazar. Action günlüğü her adımın zamanını gösterir, soru veya kod içeriği yazmaz. (K-112)
 - **FR-91** Aynı yerin farklı yazılışları tek bağlantıya çevrilir. Kod örnekleri ve normal web bağlantıları değiştirilmez. "Eksik kalan" satırı yalnızca gerçek bir eksik varsa görünür. (K-113)
+- **FR-92** Yarıda kesilen çalışmanın yorumu "çalışıyor" diye kalmaz: action'ın her durumda çalışan son adımı yalnızca o çalışmanın bitmemiş yorumunu "Yarıda kaldı" diye değiştirir ve nasıl yeniden deneneceğini yazar. Bu adım çalışamazsa aynı issue'daki sonraki çalışma 70 dakikadan eski olanları düzeltir. Yarıda kalan iş günlük haktan düşer. (K-114)
+- **FR-93** Rehber'e eski cevapların yalnızca modelin yazdığı kısmı verilir; FixCrew'un notları ve başarısız denemeler verilmez. (K-114)
 - **FR-32** Hatanın nedeni ve iyileştirme fikirleri de `/ask` ile sorulabilir; fikirler, doğrulanmış bilgiden ayrı gösterilir. (K-19)
 
 ### 3.7 Modeller

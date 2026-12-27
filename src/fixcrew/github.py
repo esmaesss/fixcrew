@@ -19,7 +19,7 @@ import httpx
 
 from fixcrew.agents import ModelAgents
 from fixcrew.chat import RepoChat
-from fixcrew.citations import outside_code
+from fixcrew.citations import outside_code, tidy
 from fixcrew.config import ConfigError, Settings, load_settings
 from fixcrew.crew import ApprovedPlan, CrewState, Step, run_crew
 from fixcrew.index import RepoIndex, cache_folder
@@ -32,6 +32,7 @@ from fixcrew.reader import RepoReader
 from fixcrew.review import review_changes
 from fixcrew.runners import choose_runner
 from fixcrew.sandbox import DockerSandbox
+from fixcrew.unfinished import close_unfinished, working_mark
 
 FIX_LABEL = "ai-fix"
 ISSUE_ITSELF = 0  # Marks a question that is the issue and not one of its comments.
@@ -41,6 +42,8 @@ MARK = re.compile(r"<!-- fixcrew:(fix|ask|review) user=([\w\[\]-]+)(?: question=
 SAVED_PLAN = re.compile(r"<!-- fixcrew:plan ([\w+/=]+) -->")
 AGENTS = ("detective", "planner", "coder", "tester", "critic")
 MAX_COMMENT = 60_000
+END_OF_ANSWER = "<!-- fixcrew:end -->"  # What follows was added by us and not by the model.
+ONLY_READ = ("*Kod okunarak çıkarıldı, çalıştırılmadı.*", "*Worked out by reading, not run.*")
 
 
 class GitHubError(Exception):
@@ -324,6 +327,22 @@ def asked_in_issue(issue: dict[str, Any]) -> str:
     return asked_in(body) or (title.strip() if body == "/ask" else "")
 
 
+def _own_words(body: str) -> str:
+    """What the model wrote in an earlier answer, or nothing if there was no answer."""
+    text = MARK.sub("", body)
+    if END_OF_ANSWER in text:
+        text = text.split(END_OF_ANSWER)[0]
+    elif "\n<sub>" in text or "<details>" in text:  # Written before the end was marked.
+        text = re.split(r"<details>|\n\n<sub>", text)[0]
+        for note in ONLY_READ:
+            text = text.replace(note, "")
+    else:
+        return ""
+    # Our links would teach the model to write links to an old commit.
+    text, _ = tidy(text.replace("\u200b", ""), lambda path, start, end: path)
+    return text.strip()
+
+
 class ActionRun:
     """Handle one GitHub event."""
 
@@ -401,6 +420,10 @@ class ActionRun:
         if permission != "write" and permission != needed:
             return f"Stopped: {user} needs {needed} permission"
         try:
+            close_unfinished(self.github, self.issue_number, BOT, now=self.now())
+        except (GitHubError, httpx.HTTPError):
+            pass  # Tidying up must not stop the work.
+        try:
             if self.event["repository"]["private"] and not settings.allow_private:
                 self.github.comment(
                     self.issue_number,
@@ -477,7 +500,12 @@ class ActionRun:
                 self.github.comment(issue.number, f"**FixCrew**: {text}")
                 return "Stopped: no plan"
         steps: list[Step] = []
-        status = self.github.comment(issue.number, live_comment(t, user, steps, ""))
+        working = working_mark(t, label)
+
+        def live(active: str) -> str:
+            return f"{live_comment(t, user, steps, active)}\n{working}"
+
+        status = self.github.comment(issue.number, live(""))
         if self._rank_today(status, "fix") > settings.max_fixes_per_day:
             text = t("Bugünkü düzeltme sınırı doldu.", "The limit of fixes for today is reached.")
             self.github.edit_comment(status, f"**FixCrew**: {text}")
@@ -485,7 +513,7 @@ class ActionRun:
 
         def show(active: str) -> None:
             try:
-                self.github.edit_comment(status, live_comment(t, user, steps, active))
+                self.github.edit_comment(status, live(active))
             except (GitHubError, httpx.HTTPError):
                 pass  # The display must not stop the work.
 
@@ -555,6 +583,7 @@ class ActionRun:
         t = Texts(is_turkish(question))
         mark = f"<!-- fixcrew:ask user={user} question={asked} -->\n"
         working = t("🔄 Rehber koda bakıyor…", "🔄 The Guide is reading the code…")
+        working += f"\n{working_mark(t, '/ask')}"
         answer_id = self.github.comment(self.issue_number, mark + working)
         limits = (
             (None, settings.max_questions_per_day),
@@ -591,11 +620,12 @@ class ActionRun:
         def link(text: str) -> str:
             return with_links(text, self.github.repo, commit)
 
-        parts = [link(safe(answer.text))]
+        text = answer.text
+        for note in ONLY_READ:  # Models copy it from an earlier answer.
+            text = text.replace(note, "")
+        parts = [f"{link(safe(text.strip()))}\n{END_OF_ANSWER}"]
         if answer.followed_code:
-            parts.append(
-                t("*Kod okunarak çıkarıldı, çalıştırılmadı.*", "*Worked out by reading, not run.*")
-            )
+            parts.append(t(*ONLY_READ))
         if answer.missing:
             parts.append(f"**{t('Eksik kalan', 'Still open')}**: {safe(answer.missing)}")
         if answer.verdict == "no" and answer.searched:
@@ -628,6 +658,7 @@ class ActionRun:
             return "Nothing to do: this is not a pull request"
         mark = f"<!-- fixcrew:review user={user} -->\n"
         working = t("🔄 Eleştirmen PR'ı inceliyor…", "🔄 The Critic is reading this PR…")
+        working += f"\n{working_mark(t, '/review')}"
         status = self.github.comment(self.issue_number, mark + working)
         if self._rank_today(status, "review") > settings.max_fixes_per_day:
             text = t("Bugünkü inceleme sınırı doldu.", "The limit of reviews for today is reached.")
@@ -649,6 +680,10 @@ class ActionRun:
             failed = t("İnceleme tamamlanamadı", "The review could not be finished")
             self.github.edit_comment(status, f"{mark}**{failed}**: {safe(str(error))}")
             return f"Stopped: {type(error).__name__}"
+        except Exception:
+            failed = t("Beklenmedik bir hata oldu.", "Something unexpected went wrong.")
+            self.github.edit_comment(status, mark + failed)
+            raise
         count = t(f"{len(findings)} bulgu", f"{len(findings)} finding{'s' * (len(findings) != 1)}")
         note = t(
             "Kod çalıştırılmadı, yalnızca okundu. Önerileri uygulamak sana kalmış.",
@@ -670,8 +705,8 @@ class ActionRun:
                 continue
             question = int(mark[3] or 0)
             if question != asked and (text := texts.get(question)):
-                answer = re.split(r"<details>|\n\n<sub>", MARK.sub("", comment["body"]))[0]
-                turns.append((text, answer.strip()))
+                if answer := _own_words(comment["body"]):
+                    turns.append((text, answer))
         return turns
 
     def _issue_search(self, asked: int) -> Tool:
@@ -704,8 +739,8 @@ class ActionRun:
         )
 
 
-def run_action() -> int:
-    """Entry point of the GitHub Action."""
+def run_action(*, finish: bool = False) -> int:
+    """Entry point of the GitHub Action. With `finish`, only look after a run that was stopped."""
     try:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text("utf-8"))
         github = GitHub(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
@@ -714,7 +749,27 @@ def run_action() -> int:
     except KeyError as error:
         print(f"Error: {error} is not set. This command is for GitHub Actions.")
         return 1
+    if finish:
+        return _finish(event, github)
     started = time.monotonic()
     result = ActionRun(name, event, repo, github).handle()
     print(f"{result} ({time.monotonic() - started:.0f} s)")
+    return 0
+
+
+def _finish(event: dict[str, Any], github: GitHub) -> int:
+    """Never fails, so that a good run does not look broken."""
+    issue = (event.get("issue") or {}).get("number")
+    run = os.environ.get("GITHUB_RUN_ID", "")
+    if not issue or not run:
+        return 0
+    try:
+        closed = close_unfinished(github, issue, BOT, run=run)
+        if closed:
+            print("The run was stopped. Its comment now says so.")
+            label = (event.get("label") or {}).get("name")
+            if label in (FIX_LABEL, APPROVED_LABEL):
+                github.remove_label(issue, label)  # Otherwise nobody can add it once more.
+    except (GitHubError, httpx.HTTPError) as error:
+        print(f"The comment could not be checked: {error}")
     return 0

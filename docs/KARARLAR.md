@@ -175,3 +175,9 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-111 | Birimler ve açıklamalar | Rehber birimi koddan kontrol eder, para birimi uydurmaz, koddaki açıklamaya güvenmeyip kodla karşılaştırır ve çelişkiyi söyler. | Gerçek bir cevapta 20,00'lik ürün "2.000 TL" oldu ve yanlış bir açıklama doğru sanıldı. Kural hatayı azaltır, bitirmez. |
 | K-112 | Cevabın altındaki satır | Süre, token ve kullanılan modeller. | Yavaş veya zayıf bir cevabın nedeni görülebilsin. |
 | K-113 | Cevabı temizleme | Bozuk bağlantıları ve boş "Eksik kalan" satırını model değil kod düzeltir. Metin yalnızca "yok" diyorsa silinir, devamı varsa korunur. | Kod her seferinde aynı sonucu verir; gerçek bir uyarı gizlenmesin. |
+
+## Yarıda kalan çalışmalar (K-114 2026-12-27'de onaylandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-114 | İptal, süre dolması, çökme | Son bir temizlik adımı yorumu "Yarıda kaldı" yapar; tamamlanmış cevaba dokunmaz. Makine çökerse sonraki çalışma düzeltir. Günlük hak geri verilmez. | Kullanıcı gelmeyecek bir cevabı beklemesin; başlatıp iptal ederek sınır aşılmasın. |
