@@ -17,6 +17,7 @@ def test_defaults_match_the_srs(tmp_path):
         "max_tokens_per_run": 500_000,
         "max_minutes_per_run": 30,
         "max_fixes_per_day": 10,
+        "max_fix_questions_per_day": 50,
         "max_questions_per_day": 30,
         "max_questions_per_user_per_day": 5,
         "ask_permission": "read",

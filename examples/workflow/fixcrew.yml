@@ -32,14 +32,17 @@ jobs:
           nvidia-api-key: ${{ secrets.NVIDIA_API_KEY }}
           gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
 
+  # A label on an issue, or a /fix comment on a pull request.
   fix:
     if: >-
-      github.event_name == 'issues' && github.event.action == 'labeled' &&
-      startsWith(github.event.label.name, 'ai-fix')
+      (github.event_name == 'issues' && github.event.action == 'labeled' &&
+      startsWith(github.event.label.name, 'ai-fix')) ||
+      (github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/fix'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
     concurrency:
       group: fixcrew-fix-${{ github.event.issue.number }}
+      queue: max # Without it, a third request would silently replace the second one.
     permissions:
       contents: write
       issues: write

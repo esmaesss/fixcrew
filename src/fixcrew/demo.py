@@ -51,6 +51,11 @@ class DemoAgents:
             Investigation(notes="Found the cause", diagnosis=diagnosis, proof_test=proof), 1200
         )
 
+    def check_proof(
+        self, issue: Issue, investigation: Investigation, result: CheckResult
+    ) -> Reply[FileEdit | None]:
+        return Reply(None)
+
     def plan(self, issue: Issue, investigation: Investigation, memory: CoderMemory) -> Reply[Plan]:
         return Reply(Plan(files=["src/stats.py"], approach="Handle the empty list first"), 400)
 
@@ -78,6 +83,9 @@ class DemoSandbox:
 
     def __init__(self) -> None:
         self.runs = 0
+
+    def failing_tests(self) -> list[str]:
+        return []
 
     def confirm_bug(self, proof_test: FileEdit) -> CheckResult:
         return CheckResult(passed=True)

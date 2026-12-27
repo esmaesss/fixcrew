@@ -97,12 +97,27 @@ be run again at any time. Add `--lang tr` for Turkish.
 | Label `ai-fix` on an issue | Write access | A live status comment, then a pull request or a report |
 | Label `ai-fix-approved` | Write access | Continues after a plan, if `require_plan_approval` is on |
 | Comment `/ask <question>`, or start a new issue with it | Read access* | An answer with links to the lines |
+| Comment `/fix <request>` on a pull request | Write access | One tested commit on its branch, or a question |
 | Comment `/review` on a pull request | Write access | Comments with suggestions you can accept |
 | Push to the default branch | Write access | The search index for later questions is updated |
 
 \* On a public repo that is anyone with a GitHub account, using your quota: 30 questions a day and 5
 per person. Set `ask_permission: write` to change that. Private repos are off until you set
 `allow_private: true`. All settings are in the [requirements](docs/SRS.md), section 5.
+
+`/fix the limit should be 150` changes an open pull request:
+
+- If the behaviour changes, a new test must fail before and pass after the change. For a rename or a
+  comment the existing tests must pass.
+- It never changes existing tests. If one is in the way, FixCrew stops and shows it. `/fix-tests`, with
+  which you can allow that, is not ready yet.
+- If the request is not clear, FixCrew asks instead of guessing. Questions do not count as one of the 10
+  fixes a day; they have their own limit of 50.
+- It writes nothing if the pull request comes from a fork, has conflicts or failing tests, or got another
+  commit in the meantime.
+- `require_plan_approval` does not hold it up, because the request is already the instruction of a person.
+
+If an issue already has an open pull request from FixCrew, the label `ai-fix` does not start a second one.
 
 The search by meaning uses the free Gemini plan: 100 pieces of code per minute and 1000 per day
 (measured on 2026-12-27). After a push FixCrew waits for the minutes, for up to 25 of them, and the
@@ -166,6 +181,17 @@ Read this with care:
 - A difference of one bug is too small to show that the crew is better than one agent. These bugs are
   too easy for that. The crew costs about twice as many tokens and takes almost three times as long.
 - The bugs were written for this project. A run on SWE-bench has not been done yet.
+
+**Changing a pull request:** 12 requests for the same shop ([evals/change.py](evals/change.py)): 6 changes
+judged by a hidden test, and 6 that must end without a change.
+
+- The latest run gave 11 of 12, with no wrong change. The miss: an existing test was in the way. FixCrew
+  tried three times instead of asking at once. It changed nothing and named the test.
+- An earlier run changed the code in 2 of 2 vague requests, such as "make shipping cheaper". Now it first
+  reads the request without the code. This was built after seeing the mistake; 24 other sentences, which
+  were not used to build it, were all judged right.
+- A change took 1 to 7 minutes in that run and up to 16 in a slower one; a question took under a minute.
+- `/fix` has not run on real GitHub yet.
 
 **Answering:** 15 questions about [examples/shop](examples/shop) ([evals/chat.py](evals/chat.py)). The
 check looks for required facts, the expected way and evidence from the right file.

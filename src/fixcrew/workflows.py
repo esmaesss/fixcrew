@@ -83,13 +83,19 @@ def _events(events: Any) -> str:
 
 
 def _concurrency(rule: Any) -> str:
-    group, cancel = rule, False
+    group, cancel, queue = rule, False, None
     if isinstance(rule, dict):
         group, cancel = rule.get("group"), rule.get("cancel-in-progress", False)
+        queue = rule.get("queue")
     if cancel is True:
         effect = "a newer run cancels the one that is running"
     elif cancel is False:
         effect = "a newer run waits until the running one is done"
+        effect += (
+            ", up to 100 runs wait in line"
+            if queue == "max"
+            else ", only the newest waiting run is kept"
+        )
     else:
         effect = f"a newer run cancels the running one if {_short(cancel)}"
     return f"concurrency: one run at a time per group {_short(group)}, {effect}"

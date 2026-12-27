@@ -26,6 +26,7 @@ class Settings(BaseModel):
     max_tokens_per_run: PositiveInt = 500_000
     max_minutes_per_run: PositiveInt = 30
     max_fixes_per_day: PositiveInt = 10
+    max_fix_questions_per_day: PositiveInt = 50  # Runs of /fix that end with a question.
     max_questions_per_day: PositiveInt = 30
     max_questions_per_user_per_day: PositiveInt = 5
     ask_permission: Literal["read", "write"] = "read"

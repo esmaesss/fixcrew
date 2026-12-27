@@ -240,6 +240,9 @@ class DockerSandbox:
             self._baseline = results
         return self._baseline
 
+    def failing_tests(self) -> list[str]:
+        return [test for test, result in self.baseline().items() if result in ("failed", "error")]
+
     def confirm_bug(self, proof_test: FileEdit) -> CheckResult:
         results, output = self._test([proof_test], only=proof_test.path)
         if results is None:
@@ -275,6 +278,7 @@ class DockerSandbox:
             return CheckResult(
                 passed=False,
                 details=f"{len(broken)} tests that used to pass are broken:\n{names}\n{output}",
+                broken=broken,
             )
         return CheckResult(passed=True, details=output)
 

@@ -13,7 +13,7 @@ from typing import Any, Protocol
 from fixcrew.language import Texts
 
 MARK = re.compile(r"<!-- fixcrew:working run=(\d*) lang=(tr|en) again=(\S+) -->")
-KIND = re.compile(r"<!-- fixcrew:(?:fix|ask|review) user=[^>]*-->")
+KIND = re.compile(r"<!-- fixcrew:(?:fix|ask|review|question) user=[^>]*-->")
 # Longer than any job of our workflow may take. A fix updates its comment after every step.
 SURELY_OVER = timedelta(minutes=70)
 
@@ -36,6 +36,8 @@ def _explain(repo: str, body: str, mark: re.Match[str]) -> str:
     t = Texts(language == "tr")
     if again == "/ask":
         how = t("sorunu `/ask` ile yeniden yaz", "ask your question with `/ask` once more")
+    elif again == "/fix":
+        how = t("isteğini `/fix` ile yeniden yaz", "write your request with `/fix` once more")
     elif again.startswith("/"):
         how = t(f"yeniden `{again}` yaz", f"write `{again}` once more")
     else:
