@@ -1,3 +1,6 @@
+import time
+from dataclasses import replace
+
 import pytest
 
 from fixcrew.cli import main
@@ -317,3 +320,63 @@ def test_wrong_proof_tests_are_corrected_before_they_are_locked(
 def test_a_reported_bug_is_handled_as_before(run):
     crew = Correcting("better", results=[OK])
     assert run(crew)["proven"] and "check" not in crew.calls
+
+
+class Planning(Correcting):
+    """Remembers for which test each plan was made, and can fail at the first one."""
+
+    def __init__(self, *corrections, fail_first=False, **options):
+        super().__init__(*corrections, **options)
+        self.planned_for, self.fail_first = [], fail_first
+
+    def plan(self, issue, investigation, memory):
+        self.planned_for.append(investigation.proof_test.new_text)
+        if self.fail_first and len(self.planned_for) == 1:
+            raise ServiceError("no answer")
+        return super().plan(issue, investigation, memory)
+
+
+def test_the_plan_is_made_while_the_test_is_checked(tmp_path):
+    repo = create_demo_repo(tmp_path)
+    crew = Planning(results=[OK], decision="change_behaviour")
+    state = run_crew(REQUEST, repo, crew, crew, Settings())
+    assert state["outcome"] == "pull_request" and len(crew.planned_for) == 1
+    assert [step.agent for step in state["steps"]][:3] == ["detective", "planner", "coder"]
+
+
+def test_a_plan_for_a_wrong_test_is_not_used(tmp_path):
+    repo = create_demo_repo(tmp_path)
+    crew = Planning("better", results=[OK, OK], decision="change_behaviour")
+    assert run_crew(REQUEST, repo, crew, crew, Settings())["outcome"] == "pull_request"
+    assert crew.planned_for[-1] == "better" and len(crew.planned_for) == 2
+
+
+def test_a_failed_early_plan_is_made_again(tmp_path):
+    repo = create_demo_repo(tmp_path)
+    crew = Planning(results=[OK], fail_first=True, decision="change_behaviour")
+    assert run_crew(REQUEST, repo, crew, crew, Settings())["outcome"] == "pull_request"
+    assert len(crew.planned_for) == 2
+
+
+def test_stages_are_reported(tmp_path):
+    repo, stages = create_demo_repo(tmp_path), []
+    crew = Correcting(results=[OK], decision="change_behaviour")
+    run_crew(REQUEST, repo, crew, crew, Settings(), on_stage=stages.append)
+    assert stages == ["try_test", "check_test"]
+
+
+def test_tokens_of_an_unused_plan_are_counted(tmp_path):
+    class Costly(Planning):
+        def plan(self, *arguments):
+            return replace(super().plan(*arguments), tokens=1000)
+
+        def check_proof(self, *arguments):
+            while not self.planned_for:
+                time.sleep(0.01)
+            time.sleep(0.05)
+            return super().check_proof(*arguments)
+
+    repo = create_demo_repo(tmp_path)
+    crew = Costly("better", results=[OK, OK], decision="change_behaviour")
+    state = run_crew(REQUEST, repo, crew, crew, Settings())
+    assert next(s.tokens for s in state["steps"] if s.agent == "planner") == 2000

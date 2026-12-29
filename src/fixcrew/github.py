@@ -12,6 +12,7 @@ import subprocess
 import time
 import zlib
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -22,9 +23,10 @@ from fixcrew.agents import ModelAgents
 from fixcrew.chat import RepoChat
 from fixcrew.citations import outside_code, tidy
 from fixcrew.config import ConfigError, Settings, load_settings
-from fixcrew.crew import ApprovedPlan, CrewState, Step, run_crew
+from fixcrew.crew import ApprovedPlan, CrewState, run_crew
 from fixcrew.index import RepoIndex, cache_folder
 from fixcrew.language import Texts, is_turkish
+from fixcrew.live import LiveComment
 from fixcrew.llm import ModelClient, load_keys
 from fixcrew.loop import Tool
 from fixcrew.models import FileEdit, Investigation, Issue, Plan
@@ -55,7 +57,6 @@ MARK = re.compile(
     r"<!-- fixcrew:(fix|ask|review|question) user=([\w\[\]-]+)(?: question=(\d+))? -->"
 )
 SAVED_PLAN = re.compile(r"<!-- fixcrew:plan ([\w+/=]+) -->")
-AGENTS = ("detective", "planner", "coder", "tester", "critic")
 MAX_COMMENT = 60_000
 # More new pieces than this would use up the quota that the question itself needs.
 MAX_NEW_PIECES = 60
@@ -230,38 +231,6 @@ def with_links(text: str, repo: str, commit: str) -> str:
 
 def _list(items: list[str]) -> str:
     return "\n".join(f"- {safe(item)}" for item in items)
-
-
-def live_comment(t: Texts, user: str, steps: list[Step], active: str) -> str:
-    """One line per agent: done, working or waiting."""
-    names = {
-        "detective": t("Dedektif", "Detective"),
-        "planner": t("Planlayıcı", "Planner"),
-        "coder": t("Kodcu", "Coder"),
-        "tester": t("Testçi", "Tester"),
-        "critic": t("Eleştirmen", "Critic"),
-    }
-    last = {step.agent: step for step in steps}
-    attempt = sum(step.agent == "coder" for step in steps) + (active == "coder")
-    lines = [
-        f"<!-- fixcrew:fix user={user} -->",
-        t("### FixCrew çalışıyor", "### FixCrew is working"),
-    ]
-    if attempt:
-        lines.append(t(f"Deneme: {attempt}", f"Attempt: {attempt}"))
-    lines += ["", f"| | {t('Ajan', 'Agent')} | {t('Durum', 'Status')} |", "|---|---|---|"]
-    for agent in AGENTS:
-        step = last.get(agent)
-        icon = "🔄" if agent == active else "✅" if step else "⏳"
-        status = (
-            t("çalışıyor", "working")
-            if agent == active
-            else f"{step.result} ({step.seconds:.0f} s)"
-            if step
-            else t("bekliyor", "waiting")
-        )
-        lines.append(f"| {icon} | {names[agent]} | {status} |")
-    return "\n".join(lines)
 
 
 def explain(
@@ -661,10 +630,8 @@ class ActionRun:
                 self.github.comment(issue.number, f"**FixCrew**: {text}")
                 return "Stopped: no plan"
 
-        def work(show: Callable[[str], None], on_step: Callable[[Step], None]) -> tuple[str, str]:
-            state, fallbacks = self._run_crew(
-                issue, self.repo, settings, approved=approved, on_start=show, on_step=on_step
-            )
+        def work(live: LiveComment) -> tuple[str, str]:
+            state, fallbacks = self._run_crew(issue, self.repo, settings, live, approved=approved)
             line = f"{state['outcome']}: {state['reason']}"
             return mark + self._finish_fix(t, issue, state, fallbacks), line
 
@@ -672,15 +639,23 @@ class ActionRun:
         return self._with_live_comment(t, user, label, settings, work)
 
     def _run_crew(
-        self, issue: Issue, repo: Path, settings: Settings, **options: Any
+        self, issue: Issue, repo: Path, settings: Settings, live: LiveComment, **options: Any
     ) -> tuple[CrewState, list[str]]:
         runner = choose_runner(repo, settings)
         with self.make_sandbox(repo, runner=runner) as sandbox:
-            if issue.request and (failing := sandbox.failing_tests()):
-                raise TestsFail(failing)
-            index = self._open_index(repo)
-            agents = self.make_agents(index, self._client, settings, runner=runner)
-            state = run_crew(issue, repo, agents, sandbox, settings, **options)
+            with ThreadPoolExecutor(1) as pool:
+                tests = pool.submit(sandbox.failing_tests) if issue.request else None
+                index = self._open_index(repo)  # Meanwhile, Docker installs and runs the tests.
+                if tests and (failing := tests.result()):
+                    raise TestsFail(failing)
+            agents = self.make_agents(
+                index, self._client, settings, runner=runner,
+                on_use=live.on_use,
+            )  # fmt: skip
+            state = run_crew(
+                issue, repo, agents, sandbox, settings,
+                on_start=live.on_start, on_step=live.on_step, on_stage=live.on_stage, **options,
+            )  # fmt: skip
         return state, agents.fallbacks()
 
     def _with_live_comment(
@@ -689,16 +664,19 @@ class ActionRun:
         user: str,
         again: str,
         settings: Settings,
-        work: Callable[[Callable[[str], None], Callable[[Step], None]], tuple[str, str]],
+        work: Callable[[LiveComment], tuple[str, str]],
     ) -> str:
         """Run the crew behind one comment. `work` returns its final text and a line to log."""
-        steps: list[Step] = []
         working = working_mark(t, again)
 
-        def live(active: str) -> str:
-            return f"{live_comment(t, user, steps, active)}\n{working}"
+        def edit(text: str) -> None:
+            self.github.edit_comment(status, text)
 
-        status = self.github.comment(self.issue_number, live(""))
+        def refresh(text: str) -> None:
+            edit(text if live.over else f"{text}\n{working}")
+
+        live = LiveComment(t, user, refresh, ignore=(GitHubError, httpx.HTTPError))
+        status = self.github.comment(self.issue_number, f"{live.text()}\n{working}")
         if self._rank_today(status, "fix") > settings.max_fixes_per_day:
             text = t("Bugünkü düzeltme sınırı doldu.", "The limit of fixes for today is reached.")
             self.github.edit_comment(status, f"**FixCrew**: {text}")
@@ -712,28 +690,19 @@ class ActionRun:
             self.github.edit_comment(status, f"**FixCrew**: {text}")
             return "Stopped: daily limit"
 
-        def show(active: str) -> None:
-            try:
-                self.github.edit_comment(status, live(active))
-            except (GitHubError, httpx.HTTPError):
-                pass  # The display must not stop the work.
-
-        def on_step(step: Step) -> None:
-            steps.append(step)
-            show("")
-
         mark = f"<!-- fixcrew:fix user={user} -->\n"
-        try:
-            body, line = work(show, on_step)
-        except (ServiceError, GitHubError, GitError, httpx.HTTPError) as error:
-            body = f"### {t('FixCrew durdu', 'FixCrew stopped')}\n{safe(str(error))}"
-            self.github.edit_comment(status, mark + body)
-            return f"Stopped: {type(error).__name__}"
-        except Exception as error:
-            text = t("FixCrew beklenmedik bir hatayla durdu", "FixCrew stopped unexpectedly")
-            self.github.edit_comment(status, f"{mark}### {text}\n{type(error).__name__}")
-            raise
-        self.github.edit_comment(status, body)
+        with live:
+            try:
+                body, line = work(live)
+            except (ServiceError, GitHubError, GitError, httpx.HTTPError) as error:
+                title = t("FixCrew durdu", "FixCrew stopped")
+                live.finish(f"{mark}### {title}\n{safe(str(error))}")
+                return f"Stopped: {type(error).__name__}"
+            except Exception as error:
+                text = t("FixCrew beklenmedik bir hatayla durdu", "FixCrew stopped unexpectedly")
+                live.finish(f"{mark}### {text}\n{type(error).__name__}")
+                raise
+            live.finish(body)
         return line
 
     def _change(self, user: str, request: str, tests_too: bool, settings: Settings) -> str:
@@ -772,13 +741,11 @@ class ActionRun:
             return "Stopped: /fix is not possible here"
         asked = self.event["comment"]["id"]
 
-        def work(show: Callable[[str], None], on_step: Callable[[Step], None]) -> tuple[str, str]:
+        def work(live: LiveComment) -> tuple[str, str]:
             issue = as_issue(self.github, pull, request, asked)
             with code_of(self.repo, self.github.repo, pull.head, self.github.token) as repo:
                 try:
-                    state, fallbacks = self._run_crew(
-                        issue, repo, settings, on_start=show, on_step=on_step
-                    )
+                    state, fallbacks = self._run_crew(issue, repo, settings, live)
                 except TestsFail as error:
                     return self._tests_fail(t, user, error.names), "Stopped: failing tests"
                 body = self._finish_change(t, repo, pull, request, state, fallbacks)

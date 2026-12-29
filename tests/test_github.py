@@ -121,7 +121,7 @@ def act(repo, server, tmp_path):  # noqa: F811
         sandbox = DemoSandbox()
         sandbox.runs = 5
 
-        def make_agents(index, client, settings, runner):
+        def make_agents(index, client, settings, runner, on_use):
             agents = ShopAgents(repo, lambda *_: None)
             agents.fallbacks = lambda: ["coder: other/model"]
             return agents

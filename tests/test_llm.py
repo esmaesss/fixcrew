@@ -252,3 +252,24 @@ def test_every_agent_has_a_backup_with_only_the_nvidia_key():
     made = ModelClient({"nvidia": "nv-secret"})
     for role in MODEL_CHAINS:
         assert made.available(role) == [NEMOTRON, GLM]
+
+
+def test_overloaded_gemini_does_not_hold_up_the_others():
+    asked = []
+
+    def handler(request):
+        asked.append(model_of(request))
+        return httpx.Response(503) if asked[-1] == "second" else stream(words("ok"))
+
+    made, waits = client(handler)
+    made.chains["chat"] = ("gemini/second", "nvidia/first")
+    assert made.chat("chat", []).model == "nvidia/first"
+    assert asked == ["second"] * 2 + ["first"] and waits == [1]
+
+
+def test_the_last_model_is_still_tried_patiently():
+    made, waits = client(lambda request: httpx.Response(503))
+    made.chains["chat"] = ("gemini/second",)
+    with pytest.raises(ServiceError):
+        made.chat("chat", [])
+    assert waits == [1, 2, 4, 8]
