@@ -3,6 +3,7 @@
 import operator
 import time
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypedDict
@@ -21,7 +22,7 @@ from fixcrew.models import (
     Plan,
 )
 from fixcrew.patching import PatchError, describe_edits
-from fixcrew.ports import Agents, Sandbox, ServiceError
+from fixcrew.ports import Agents, Reply, Sandbox, ServiceError
 from fixcrew.rules import check_patch, is_test_file
 
 Outcome = Literal[
@@ -110,6 +111,7 @@ def run_crew(
     may_edit_tests: bool = False,
     on_start: Callable[[str], None] = lambda agent: None,
     on_step: Callable[[Step], None] = lambda step: None,
+    on_stage: Callable[[str], None] = lambda stage: None,
     clock: Callable[[], float] = time.monotonic,
 ) -> CrewState:
     """Run the crew on one issue.
@@ -117,6 +119,9 @@ def run_crew(
     Never writes to the repo, merges or publishes: it only returns an outcome.
     """
     started = clock()
+    helper = ThreadPoolExecutor(1)
+    early: list[Future[Reply[Plan]]] = []
+    unused: list[Future[Reply[Plan]]] = []
 
     def log(agent: str, result: str, tokens: int, since: float) -> dict[str, Any]:
         step = Step(agent, result, tokens, clock() - since)
@@ -133,6 +138,7 @@ def run_crew(
     def confirm(proof: FileEdit) -> CheckResult:
         if problems := _proof_problems(repo, proof, settings):
             return CheckResult(passed=False, details="; ".join(problems))
+        on_stage("try_test")
         return sandbox.confirm_bug(proof)
 
     def detective(state: CrewState) -> dict[str, Any]:
@@ -146,12 +152,18 @@ def run_crew(
             result = "behaviour stays the same"
         if found.proof_test:
             check = confirm(found.proof_test)
+            if state["issue"].request and check.passed:
+                # Most tests are right, so the Planner need not wait for the check.
+                early.append(helper.submit(agents.plan, state["issue"], found, CoderMemory()))
             # Later nobody may change this test, so a mistake in it must be found now.
             for _ in range(PROOF_CORRECTIONS if state["issue"].request else 0):
+                on_stage("check_test")
                 checked = agents.check_proof(state["issue"], found, check)
                 tokens += checked.tokens
                 if checked.value is None:
                     break
+                unused.extend(early)  # That plan was made for the wrong test.
+                early.clear()
                 found = found.model_copy(update={"proof_test": checked.value})
                 check = confirm(checked.value)
             proven = check.passed
@@ -170,7 +182,17 @@ def run_crew(
     def planner(state: CrewState) -> dict[str, Any]:
         since = clock()
         again = bool(state.get("failures"))
-        reply = agents.plan(state["issue"], state["investigation"], memory(state))
+        reply = None
+        if early and not again:
+            try:
+                reply = early.pop().result()
+            except ServiceError:
+                pass  # Ask once more, now that it is the Planner's turn.
+        if reply is None:
+            reply = agents.plan(state["issue"], state["investigation"], memory(state))
+        done = [plan for plan in unused if plan.done() and not plan.exception()]
+        unused.clear()
+        reply = Reply(reply.value, reply.tokens + sum(plan.result().tokens for plan in done))
         return {
             "plan": reply.value,
             "replanned": again,
@@ -216,6 +238,7 @@ def run_crew(
         result = "approved" if passed else "rejected"
         test = reply.value.old_behaviour_test
         if passed and test:
+            on_stage("compare")
             compared = sandbox.compare(test, patch.edits)
             kept = compared.kept
             if compared.broken:
@@ -345,4 +368,7 @@ def run_crew(
     # Unlimited runs are still bounded by the token and time limits above.
     attempts = settings.max_attempts
     max_steps = 1_000_000_000 if attempts == "unlimited" else 3 * attempts + 10
-    return graph.compile().invoke(start, {"recursion_limit": max_steps})
+    try:
+        return graph.compile().invoke(start, {"recursion_limit": max_steps})
+    finally:
+        helper.shutdown(wait=False, cancel_futures=True)

@@ -3,7 +3,8 @@
 import os
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
@@ -357,6 +358,7 @@ class ModelAgents:
         self.may_edit_tests = may_edit_tests
         self.on_use = on_use
         self.models_used: dict[str, list[str]] = {}
+        self._read: list[str] = []  # Files that the Detective has looked at.
 
     def _remember(self, agent: str, models: list[str]) -> None:
         used = self.models_used.setdefault(agent, [])
@@ -385,11 +387,13 @@ class ModelAgents:
 
     def investigate(self, issue: Issue) -> Reply[Investigation]:
         self.index.update()
-        clear = self._is_clear(issue) if issue.request else Reply(True)
         box = Toolbox(self.index, self.client)
         question = issue.request[:1500] or f"{issue.title}\n{issue.body[:1500]}"
-        passages = box.search_meaning(question)[:14_000]
-        hints = lint_hints(self.index, sorted(box.seen))
+        with ThreadPoolExecutor(1) as pool:
+            first_look = pool.submit(self._is_clear, issue) if issue.request else None
+            passages = box.search_meaning(question)[:14_000]
+            hints = lint_hints(self.index, sorted(box.seen))
+            clear = first_look.result() if first_look else Reply(True)
         language = _explanations(issue)
         asked_for_test = False
 
@@ -471,6 +475,7 @@ class ModelAgents:
             max_seconds=600,
         )
         self._remember("detective", result.models)
+        self._read = sorted(box.seen)
         found = result.value
         decision: Decision = "fix_bug"
         if isinstance(found, RequestFindings):
@@ -497,10 +502,11 @@ class ModelAgents:
         )
         return Reply(value, clear.tokens + result.tokens)
 
-    def _evidence_files(self, investigation: Investigation) -> str:
+    def _evidence_files(self, investigation: Investigation, more: Iterable[str] = ()) -> str:
         code = []
         if investigation.diagnosis:
-            for path in dict.fromkeys(ref.path for ref in investigation.diagnosis.evidence):
+            evidence = [ref.path for ref in investigation.diagnosis.evidence]
+            for path in dict.fromkeys([*evidence, *more]):
                 lines = self.index.reader.lines(path)[:500]
                 code.append(f"### {path}\n" + "\n".join(lines))
         return "\n\n".join(code)[:60_000]
@@ -526,12 +532,13 @@ class ModelAgents:
             PROOF_PROMPT,
             f"{_issue_text(issue)}\n\nTest file {proof.path}:\n{proof.new_text}\n\n"
             f"Result on the code before the change:\n{result.details[-6000:]}\n\n"
-            f"Code before the change:\n{self._evidence_files(investigation)}",
+            "Code before the change. Use a tool only if something you need is not here:\n"
+            f"{self._evidence_files(investigation, self._read)}",
             ProofCheck,
             box.tools(),
             check=check,
             on_use=lambda tool, detail: self.on_use("detective", tool, detail),
-            max_steps=10,
+            max_steps=5,
             max_seconds=300,
         )
         self._remember("detective", answer.models)

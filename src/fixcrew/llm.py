@@ -231,6 +231,8 @@ class ModelClient:
         problems = []
         for name in candidates:
             provider, model = name.split("/", 1)
+            # Free Gemini models are often overloaded for minutes. Another model answers sooner.
+            patient = provider != "gemini" or name == candidates[-1]
             self._claim(name)
             started = self.clock()
             attempt = 0
@@ -241,7 +243,7 @@ class ModelClient:
                     self._recovered(name)
                     return result
                 except _Retry as error:
-                    if attempt >= error.limit:
+                    if attempt >= (error.limit if patient else min(error.limit, 1)):
                         problem = str(error)
                         rest = error.rest or COOLDOWN_SECONDS
                         break
