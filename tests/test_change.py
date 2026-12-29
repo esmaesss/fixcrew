@@ -9,7 +9,8 @@ from test_local import ShopAgents, git, repo  # noqa: F401
 
 from fixcrew.demo import DemoSandbox
 from fixcrew.github import ActionRun, GitHub
-from fixcrew.models import CheckResult
+from fixcrew.models import CheckResult, CodeRef, Conflict
+from fixcrew.ports import Reply
 from fixcrew.pulls import fix_request, load_pull
 from fixcrew.unfinished import _explain, working_mark
 
@@ -17,6 +18,8 @@ SHA = "abcdef1234567890"  # What the fake GitHub calls every new commit.
 
 
 class Agents(ShopAgents):
+    conflict = None
+
     def __init__(self, repo, **found):  # noqa: F811
         super().__init__(repo, lambda *_: None)
         self.found, self.issues = found, []
@@ -27,6 +30,9 @@ class Agents(ShopAgents):
         changes = {"decision": "change_behaviour"} | self.found
         reply.value.__dict__.update(reply.value.model_copy(update=changes).__dict__)
         return reply
+
+    def test_in_the_way(self, *_):
+        return Reply(self.conflict)
 
     def fallbacks(self):
         return []
@@ -333,3 +339,14 @@ def test_code_is_fetched_with_the_token_in_the_environment(repo, tmp_path, monke
         assert (folder / "new.txt").read_text() == "new"
     assert "secret-token" not in (clone / ".git/config").read_text()
     assert not folder.exists()
+
+
+def test_an_old_test_in_the_way_leads_to_a_question(ask, server, monkeypatch):
+    ref = CodeRef(path="tests/test_shop.py", start_line=8, end_line=11)
+    conflict = Conflict(notes="The test expects 45.00", places=[ref])
+    monkeypatch.setattr(Agents, "conflict", conflict)
+    assert ask(box=Box(broken=["tests/test_shop.py::test_sum"])).startswith("question")
+    body = last(server)
+    assert "An existing test has to change too" in body and "The test expects 45.00" in body
+    assert "tests/test_shop.py#L8-L11" in body and "I did not change anything." in body
+    assert "fixcrew:question" in body and not moves(server)

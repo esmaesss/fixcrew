@@ -102,6 +102,13 @@ class Investigation(BaseModel):
         return self
 
 
+class Conflict(BaseModel):
+    """An existing test expects exactly what a request wants to be different."""
+
+    notes: Text  # For the person who asked.
+    places: Annotated[list[CodeRef], Field(min_length=1)]
+
+
 class Plan(BaseModel):
     files: Annotated[list[Text], Field(min_length=1)]
     approach: Text

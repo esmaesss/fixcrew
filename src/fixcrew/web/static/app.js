@@ -47,7 +47,7 @@ function stepText(result) {
   if (lang !== "tr") return result;
   const known = {
     "bug proven": "hata kanıtlandı", "bug not proven": "hata kanıtlanamadı", "plan ready": "plan hazır",
-    "new plan ready": "yeni plan hazır", "tests passed": "testler geçti", "tests failed": "testler geçmedi",
+    "new plan ready": "yeni plan hazır", "tests passed": "testler geçti", "tests failed": "testler geçmedi", "an existing test is in the way": "mevcut bir test engel oluyor",
     approved: "onayladı", rejected: "geri gönderdi", "old behaviour is broken": "eskiden çalışan bir şey bozulmuş, geri gönderdi", "service unavailable": "servise ulaşılamadı",
     "patch ready": "düzeltme yazıldı", "blocked by the rules": "kurallar engelledi",
   };

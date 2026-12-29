@@ -18,6 +18,7 @@ from fixcrew.models import (
     CheckResult,
     CodeRef,
     CoderMemory,
+    Conflict,
     Decision,
     Diagnosis,
     FileEdit,
@@ -133,6 +134,20 @@ A test function that passes already is fine. At least one must fail.
 If the test is right, set correct to true. Otherwise give the complete corrected file.
 {UNTRUSTED}"""
 
+IN_THE_WAY_PROMPT = f"""You are Detective in a crew that changes an open pull request. The change
+does what <request> asks for: its new test passes. But existing tests that passed before fail now.
+Find out why, for each of these tests:
+- in the way: the test expects exactly the behaviour that <request> wants to be different. EVERY
+  correct change for this request would break it, however it is written.
+- mistake: the test expects something that the request does not mention. The change broke it by
+  accident, and a better change would do what is asked and keep the test passing.
+Work it out from the numbers and names: what does the test expect, and what must that value be once
+the request is done correctly? If the two are the same, it is a mistake.
+Set in_the_way to true if at least one test is in the way. Then give the lines of that test as
+evidence, and say in notes, in plain words for the person who asked, what the test expects now and
+what it would have to expect. If you are not sure, set it to false.
+{UNTRUSTED}"""
+
 REQUEST_RULE = """
 This time nobody reported a bug. The crew changes an open pull request, because a person with write
 access asked for it in <request>. Read "the bug" as "what the request asks for is not done yet". Do
@@ -210,6 +225,13 @@ class ProofCheck(BaseModel):
     reason: Annotated[Text, Field(description="Why each failing test function fails, first")]
     correct: bool
     corrected_code: Annotated[str, Field(description="The whole test file, or empty")] = ""
+
+
+class InTheWay(BaseModel):
+    reason: Annotated[Text, Field(description="What each failing test expects and why, first")]
+    in_the_way: bool
+    notes: Annotated[str, Field(description="For the person who asked, or empty")] = ""
+    evidence: list[CodeRef] = []
 
 
 class Replacement(BaseModel):
@@ -548,6 +570,61 @@ class ModelAgents:
             None if keep else proof.model_copy(update={"new_text": code + "\n"}), answer.tokens
         )
 
+    def test_in_the_way(
+        self,
+        issue: Issue,
+        investigation: Investigation,
+        edits: list[FileEdit],
+        tests: CheckResult,
+    ) -> Reply[Conflict | None]:
+        files = [
+            path
+            for path in dict.fromkeys(name.split("::")[0] for name in tests.broken)
+            if path in self.index.reader.files
+        ]
+        if not files:
+            return Reply(None)
+        language = _explanations(issue)
+        box = Toolbox(self.index, self.client)
+
+        def check(answer: InTheWay) -> None:
+            if not answer.in_the_way:
+                return
+            if not answer.notes.strip():
+                raise Rejected("Say in notes what the test expects and what it would have to")
+            if not any(ref.path in files and box.was_seen(ref) for ref in answer.evidence):
+                raise Rejected("The evidence must be lines of a test that fails now")
+            language.check(answer.notes)
+
+        shown = "\n\n".join(box.show(path, 1, 500) for path in files[:5])
+        result = run_loop(
+            self.client,
+            "detective",
+            IN_THE_WAY_PROMPT,
+            f"{_issue_text(issue)}\n\nChange:\n{self._before_and_after(edits)[:60_000]}\n\n"
+            f"Test result after the change:\n{tests.details[-5000:]}\n\n"
+            f"The existing test files:\n{shown[:40_000]}{language.reminder}",
+            InTheWay,
+            check=check,
+            max_seconds=180,
+        )
+        self._remember("detective", result.models)
+        answer = result.value
+        if not answer.in_the_way:
+            return Reply(None, result.tokens)
+        places = [ref for ref in answer.evidence if ref.path in files and box.was_seen(ref)]
+        return Reply(Conflict(notes=answer.notes, places=places), result.tokens)
+
+    def _before_and_after(self, edits: list[FileEdit]) -> str:
+        parts = []
+        for edit in edits:
+            exists = edit.path in self.index.reader.files
+            before = self.index.reader.text(edit.path) if exists else "(new file)"
+            parts.append(
+                f"### {edit.path} before\n{before}\n### {edit.path} after\n{edit.new_text}"
+            )
+        return "\n\n".join(parts)
+
     def plan(self, issue: Issue, investigation: Investigation, memory: CoderMemory) -> Reply[Plan]:
         settings = self.settings
         proof = investigation.proof_test
@@ -641,19 +718,12 @@ class ModelAgents:
                 complained = True
                 raise Rejected(f"old_behaviour_test: {problem}")
 
-        parts = []
-        for edit in edits:
-            exists = edit.path in self.index.reader.files
-            before = self.index.reader.text(edit.path) if exists else "(new file)"
-            parts.append(
-                f"### {edit.path} before\n{before}\n### {edit.path} after\n{edit.new_text}"
-            )
         result = run_loop(
             self.client,
             "critic",
             CRITIC_PROMPT + _extra_rules(issue, investigation),
             f"{_issue_text(issue)}\n\n{_diagnosis_text(investigation)}\n\n"
-            f"Change:\n{'\n\n'.join(parts)[:80_000]}\n\nTest result from the sandbox: "
+            f"Change:\n{self._before_and_after(edits)[:80_000]}\n\nTest result from the sandbox: "
             f"{'passed' if tests.passed else 'failed'}\n{tests.details[-3000:]}"
             + _explanations(issue).reminder,
             Verdict,

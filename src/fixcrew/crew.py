@@ -222,12 +222,27 @@ def run_crew(
     def tester(state: CrewState) -> dict[str, Any]:
         since = clock()
         patch = state["patch"]
-        check = sandbox.run_tests(state["investigation"].proof_test, patch.edits)
+        found, tokens = state["investigation"], 0
+        check = sandbox.run_tests(found.proof_test, patch.edits)
+        result = "tests passed" if check.passed else "tests failed"
+        # `broken` means that the new test passes. If an old one must change, no attempt can help.
+        if check.broken and found.decision == "change_behaviour" and not may_edit_tests:
+            on_stage("in_the_way")
+            try:
+                reply = agents.test_in_the_way(state["issue"], found, patch.edits, check)
+            except ServiceError:
+                reply = Reply(None)  # Then go on as after any failed attempt.
+            tokens = reply.tokens
+            if reply.value:
+                result = "an existing test is in the way"
+                asks = {"notes": reply.value.notes, "places": reply.value.places}
+                found = found.model_copy(update={"decision": "tests_must_change", **asks})
         return {
+            "investigation": found,
             "tests": check,
             "passed": check.passed,
             "failures": [] if check.passed else [failure(state, "tests", check.details, patch)],
-            **log("tester", "tests passed" if check.passed else "tests failed", 0, since),
+            **log("tester", result, tokens, since),
         }
 
     def critic(state: CrewState) -> dict[str, Any]:
@@ -306,6 +321,8 @@ def run_crew(
     def after_check(next_node: str) -> Callable[[CrewState], str]:
         def route(state: CrewState) -> str:
             if must_stop(state) or (state["passed"] and next_node == "finish"):
+                return "finish"
+            if state["investigation"].decision not in MAY_CHANGE:
                 return "finish"
             if state["passed"]:
                 return next_node

@@ -293,3 +293,40 @@ def test_a_vague_request_can_only_lead_to_a_question(crew):
     vague = REQUEST.model_copy(update={"request": "not good", "changes": "+ LIMIT = 1"})
     assert agents.investigate(vague).value.decision == "unclear"
     assert "LIMIT" not in str(model.requests[0][1])  # The first look is without any code.
+
+
+def in_the_way(path="tests/test_shop.py", **changes):
+    ref = {"path": path, "start_line": 11, "end_line": 11}
+    data = {"reason": "r", "in_the_way": True, "notes": "It expects 4500", "evidence": [ref]}
+    return "submit", data | changes
+
+
+def judge(agents, *broken):
+    tests = CheckResult(passed=False, details="1 failed", broken=list(broken))
+    edits = [FileEdit(path="shop/cart.py", new_text="x = 1\n")]
+    return agents.test_in_the_way(REQUEST, FOUND, edits, tests).value
+
+
+OLD = "tests/test_shop.py::tests.test_shop::test_sum_with_shipping"
+
+
+def test_a_test_in_the_way_is_shown_with_its_lines(crew):
+    agents, model = crew(in_the_way())
+    conflict = judge(agents, OLD)
+    assert conflict.notes == "It expects 4500" and conflict.places[0].start_line == 11
+    assert "11:     assert cart.getSum() == 4_500" in str(model.requests[0][1][-1]["content"])
+
+
+def test_only_a_test_that_fails_counts_as_evidence(crew):
+    agents, model = crew(in_the_way("shop/cart.py"), in_the_way(notes=" "), in_the_way())
+    assert judge(agents, OLD) and len(model.requests) == 3
+
+
+def test_a_broken_test_can_be_a_mistake_of_the_change(crew):
+    agents, _ = crew(in_the_way(in_the_way=False, notes="", evidence=[]))
+    assert judge(agents, OLD) is None
+
+
+def test_unknown_test_files_are_not_judged(crew):
+    agents, model = crew()
+    assert judge(agents, "gone.py::test_x") is None and not model.requests

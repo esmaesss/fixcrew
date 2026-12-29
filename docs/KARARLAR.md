@@ -220,3 +220,9 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-126 | Kanıt testinin kontrolü | Dedektif'in okuduğu dosyalar kontrol sorusuna baştan eklenir. | Ölçümde aynı dosyaları yeniden okumak yaklaşık 47 saniye sürdü. |
 | K-127 | Aynı anda çalışan işler | İndeks ile Docker hazırlığı ve belirsizlik kontrolü ile arama birlikte yürür. Planlayıcı, test kontrol edilirken başlar; test değişirse o plan atılır, token'ı yine sayılır. | Testlerin çoğu doğru olduğu için plan genellikle beklemeden hazır olur. |
 | K-128 | Canlı yorum | Ajanın ara adımı ve geçen süre görünür, 30 saniyede bir yenilenir. Bitmiş cevabın üzerine yazılamaz. | Uzun süren adım takılmış gibi görünüyordu. |
+
+## Mevcut test engel olduğunda (K-129 2026-12-29'da Esma'nın onayıyla kodlandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-129 | Yeni test geçti, eski test bozuldu | Dedektif nedenine bakar. Eski test isteğin değiştirdiği davranışı bekliyorsa tekrar denenmez, hemen sorulur. Kodcu'nun hatasıysa yeniden denenir. Yalnızca `/fix`. | Engel olan test için 3 deneme boşa gidiyordu. Hata Kodcu'daysa kullanıcıya doğru bir testi değiştirmesi söylenmesin. |

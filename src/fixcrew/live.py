@@ -27,6 +27,7 @@ def live_comment(
         "read": t("kodu okuyor", "reading the code"),
         "try_test": t("yazdığı testi deniyor", "trying the test it wrote"),
         "check_test": t("yazdığı testi kontrol ediyor", "checking the test it wrote"),
+        "in_the_way": t("bozulan eski testi inceliyor", "looking at the old test that broke"),
         "compare": t("eski davranışı karşılaştırıyor", "comparing the old behaviour"),
     }
     last = {step.agent: step for step in steps}
