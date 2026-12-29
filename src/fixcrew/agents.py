@@ -1,6 +1,7 @@
 """The four AI agents of the fix workflow, implementing the `Agents` port."""
 
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterable
@@ -134,6 +135,7 @@ If the test is right, set correct to true. Otherwise give the complete corrected
 {UNTRUSTED}"""
 
 MAX_TRIES = 3
+HAS_TEST = re.compile(r"^\s*(async\s+)?def test|\b(test|it)(\.\w+)*\s*\(", re.MULTILINE)
 TRY_RULE = """
 
 Never guess what the code returns. If your test needs a number or a result that you would have to
@@ -426,6 +428,8 @@ class ModelAgents:
                 test = self._new_test(path, code)
             except Rejected as error:
                 return f"Not run: {error}"
+            if not HAS_TEST.search(code):  # The test runner would find nothing to run.
+                return "Not run: put the code, also every print, inside a test function"
             left -= 1
             try:
                 shown = sandbox.try_code(test)

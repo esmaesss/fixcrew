@@ -3,7 +3,7 @@ import shutil
 import pytest
 from test_chat import SHOP, FakeModel
 
-from fixcrew.agents import ModelAgents, lint_hints
+from fixcrew.agents import HAS_TEST, ModelAgents, lint_hints
 from fixcrew.config import Settings
 from fixcrew.index import RepoIndex
 from fixcrew.language import Explanations
@@ -352,3 +352,26 @@ def test_a_failed_try_does_not_stop_the_detective(crew):
 def test_without_a_sandbox_there_is_nothing_to_try(crew):
     agents, _ = crew()
     assert agents._try_tool() == []
+
+
+def test_code_without_a_test_function_costs_no_try(crew):
+    agents, model = crew(READ, *[attempt(code="print(1)")] * 4, attempt(), findings())
+    agents.sandbox = Trying()
+    agents.investigate(ISSUE)
+    assert len(agents.sandbox.tried) == 1 and "Tries left: 2" in tool_results(model)[-1]
+    assert "inside a test function" in tool_results(model)[-2]
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("import x\n\n\ndef test_a():\n    pass", True),
+        ("class TestA:\n    async def test_a(self):\n        pass", True),
+        ("test('adds', () => {})", True),
+        ("describe('a', () => { it.each([1])('b', () => {}) })", True),
+        ("print('test')", False),
+        ("latest(1)\nsubmit(2)", False),
+    ],
+)
+def test_finds_test_functions(code, expected):
+    assert bool(HAS_TEST.search(code)) is expected
