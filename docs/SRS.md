@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-128, FR-67 ile FR-104). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-129, FR-67 ile FR-105). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -203,6 +203,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-102** Issue için FixCrew'un açık bir PR'ı varsa `ai-fix` yeni çalışma başlatmaz, o PR'ın bağlantısını yazar. (K-122)
 - **FR-103** `/fix` sırasında Planlayıcı, kanıt testi kontrol edilirken çalışmaya başlar. Test değişirse o plan kullanılmaz ve yeniden plan yapılır. (K-127)
 - **FR-104** Canlı yorum, çalışan ajanın ara adımını ve geçen süreyi gösterir. (K-128)
+- **FR-105** `/fix` sırasında yeni test geçer ama mevcut bir test bozulursa ve bu test isteğin değiştirdiği davranışı bekliyorsa, FixCrew yeniden denemeden durur, testin satırlarını gösterir ve sorar. (K-129)
 - **FR-79** Her `/fix` sonucu, revert commit'iyle geri alınabilir. (K-94)
 - **FR-80** Çakışma çözümü testlerden geçerse PR'ın dalına eklenir; taraflar çelişiyorsa kullanıcıya sorulur. (K-95)
 
