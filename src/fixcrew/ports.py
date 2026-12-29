@@ -7,6 +7,7 @@ from fixcrew.models import (
     CheckResult,
     CoderMemory,
     Comparison,
+    Conflict,
     FileEdit,
     Investigation,
     Issue,
@@ -37,6 +38,16 @@ class Agents(Protocol):
         self, issue: Issue, investigation: Investigation, result: CheckResult
     ) -> Reply[FileEdit | None]:
         """Look at the proof test's real result. Return a corrected test, or None to keep it."""
+        ...
+
+    def test_in_the_way(
+        self,
+        issue: Issue,
+        investigation: Investigation,
+        edits: list[FileEdit],
+        tests: CheckResult,
+    ) -> Reply[Conflict | None]:
+        """Say if a test that the change broke has to change too, or None if the change is wrong."""
         ...
 
     def plan(

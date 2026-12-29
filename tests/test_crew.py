@@ -7,7 +7,15 @@ from fixcrew.cli import main
 from fixcrew.config import Settings
 from fixcrew.crew import ApprovedPlan, run_crew
 from fixcrew.demo import BUGGY_CODE, DEMO_ISSUE, DemoAgents, create_demo_repo
-from fixcrew.models import CheckResult, Comparison, FileEdit, Investigation, Review
+from fixcrew.models import (
+    CheckResult,
+    CodeRef,
+    Comparison,
+    Conflict,
+    FileEdit,
+    Investigation,
+    Review,
+)
 from fixcrew.ports import Reply, ServiceError
 
 OK = Review(passed=True)
@@ -380,3 +388,63 @@ def test_tokens_of_an_unused_plan_are_counted(tmp_path):
     crew = Costly("better", results=[OK, OK], decision="change_behaviour")
     state = run_crew(REQUEST, repo, crew, crew, Settings())
     assert next(s.tokens for s in state["steps"] if s.agent == "planner") == 2000
+
+
+BROKEN = CheckResult(passed=False, details="1 broken", broken=["tests/test_old.py::test_old"])
+CONFLICT = Conflict(
+    notes="test_old expects 5", places=[CodeRef(path="tests/test_old.py", start_line=1, end_line=2)]
+)
+
+
+class Judging(Correcting):
+    """The Detective says whether a broken test is in the way."""
+
+    def __init__(self, *answers, **options):
+        super().__init__(results=[OK], **options)
+        self.answers = list(answers)
+
+    def test_in_the_way(self, issue, investigation, edits, tests):
+        self._call("judge")
+        return Reply(self.answers.pop(0), 7)
+
+
+def test_a_test_in_the_way_is_asked_about_at_once(tmp_path):
+    repo = create_demo_repo(tmp_path)
+    crew = Judging(CONFLICT, tests=[BROKEN], decision="change_behaviour")
+    state = run_crew(REQUEST, repo, crew, crew, Settings())
+    assert (state["outcome"], state["reason"]) == ("question", "tests_must_change")
+    assert crew.calls.count("coder") == 1 and "critic" not in crew.calls
+    found = state["investigation"]
+    assert found.notes == "test_old expects 5" and found.places == CONFLICT.places
+    assert (state["steps"][-1].result, state["steps"][-1].tokens) == (
+        "an existing test is in the way", 7,
+    )  # fmt: skip
+
+
+def test_a_mistake_of_the_coder_is_tried_again(tmp_path):
+    repo = create_demo_repo(tmp_path)
+    crew = Judging(None, tests=[BROKEN, OK], decision="change_behaviour")
+    assert run_crew(REQUEST, repo, crew, crew, Settings())["outcome"] == "pull_request"
+    assert crew.calls.count("coder") == 2 and crew.calls.count("judge") == 1
+
+
+def test_without_an_answer_the_crew_goes_on(tmp_path):
+    repo = create_demo_repo(tmp_path)
+    crew = Judging(tests=[BROKEN, OK], down="judge", decision="change_behaviour")
+    assert run_crew(REQUEST, repo, crew, crew, Settings())["outcome"] == "pull_request"
+
+
+@pytest.mark.parametrize(
+    ("tests", "decision", "allowed"),
+    [
+        ([FAILED, OK], "change_behaviour", False),  # The new test itself does not pass yet.
+        ([BROKEN, OK], "fix_bug", False),
+        ([BROKEN, OK], "keep_behaviour", False),
+        ([BROKEN, OK], "change_behaviour", True),
+    ],
+)
+def test_other_failures_are_not_judged(tmp_path, tests, decision, allowed):
+    repo = create_demo_repo(tmp_path)
+    crew = Judging(tests=tests, decision=decision)
+    run_crew(REQUEST, repo, crew, crew, Settings(), may_edit_tests=allowed)
+    assert "judge" not in crew.calls and crew.calls.count("coder") == 2
