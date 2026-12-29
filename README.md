@@ -138,6 +138,8 @@ planted bugs. One run each, so this shows that it works, not how often.
 | `/ask` | [Right answer](https://github.com/esmaesss/fixcrew-deneme/issues/1) with a link to the line | 20 s |
 | `ai-fix` | [Correct pull request](https://github.com/esmaesss/fixcrew-deneme/pull/3) with a test that proves the bug, first attempt | 4 min |
 | `/review` | [Found the planted bug](https://github.com/esmaesss/fixcrew-deneme/pull/4) and suggested the right line | 3 min |
+| `/fix <request>` | [One correct commit with three tests](https://github.com/esmaesss/fixcrew-deneme-2/pull/8), on 2026-12-29 | 6 min |
+| `/fix this is not right` | [A question, and no commit](https://github.com/esmaesss/fixcrew-deneme-2/pull/8), on 2026-12-29 | 3 min |
 
 \* Without the installation, which takes about 20 seconds.
 
@@ -191,7 +193,6 @@ judged by a hidden test, and 6 that must end without a change.
   reads the request without the code. This was built after seeing the mistake; 24 other sentences, which
   were not used to build it, were all judged right.
 - A change took 1 to 7 minutes in that run and up to 16 in a slower one; a question took under a minute.
-- `/fix` has not run on real GitHub yet.
 
 **Answering:** 15 questions about [examples/shop](examples/shop) ([evals/chat.py](evals/chat.py)). The
 check looks for required facts, the expected way and evidence from the right file.

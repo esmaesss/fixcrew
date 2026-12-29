@@ -211,3 +211,12 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-122 | İkinci PR | Açık FixCrew PR'ı olan issue'da `ai-fix` yeni çalışma başlatmaz. | Aynı hataya iki düzeltme kafa karıştırır. |
 | K-123 | Plan onayı | `require_plan_approval` `/fix` için geçerli değildir. | İstek zaten yazma yetkili bir insanın talimatıdır; sonuç PR'da görünür. |
 | K-124 | Sıra | Aynı PR'a yazılan istekler `queue: max` ile sırada bekler. | Varsayılan ayarda üçüncü istek ikinciyi sessizce siliyor. |
+
+## Dedektif'in hızlanması (K-125 ile K-128 arası 2026-12-29'da Esma'nın onayıyla kodlandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-125 | Yoğun Gemini modeli | 4 kez değil 1 kez daha denenir, sonra sıradaki modele geçilir. Sıradaki son model yine sabırla denenir. | GitHub'da her çalışma temiz makinede başladığı için her seferinde yaklaşık 20 saniye boşa gidiyordu. |
+| K-126 | Kanıt testinin kontrolü | Dedektif'in okuduğu dosyalar kontrol sorusuna baştan eklenir. | Ölçümde aynı dosyaları yeniden okumak yaklaşık 47 saniye sürdü. |
+| K-127 | Aynı anda çalışan işler | İndeks ile Docker hazırlığı ve belirsizlik kontrolü ile arama birlikte yürür. Planlayıcı, test kontrol edilirken başlar; test değişirse o plan atılır, token'ı yine sayılır. | Testlerin çoğu doğru olduğu için plan genellikle beklemeden hazır olur. |
+| K-128 | Canlı yorum | Ajanın ara adımı ve geçen süre görünür, 30 saniyede bir yenilenir. Bitmiş cevabın üzerine yazılamaz. | Uzun süren adım takılmış gibi görünüyordu. |
