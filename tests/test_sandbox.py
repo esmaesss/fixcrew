@@ -237,3 +237,14 @@ def test_report_parsing():
 def test_broken_reports_are_refused(xml):
     with pytest.raises(ValueError):
         parse_report(xml)
+
+
+@pytest.mark.docker
+def test_tried_code_shows_prints_and_leaves_nothing_behind(sandbox):
+    text = "import socket\n\n\ndef test_x():\n    print('seen', 6 * 7)\n\n\n"
+    text += "def test_net():\n    socket.create_connection(('1.1.1.1', 53), 3)\n"
+    shown = sandbox.try_code(FileEdit(path="tests/test_try.py", new_text=text))
+    assert "seen 42" in shown and "test_x: passed" in shown
+    assert "test_net: failed" in shown  # There is no network.
+    assert not (sandbox.repo / "tests/test_try.py").exists()
+    assert list(sandbox.baseline()) == ["tests/test_old.py::tests.test_old::test_old"]

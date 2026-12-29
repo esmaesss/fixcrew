@@ -9,6 +9,7 @@ from fixcrew.index import RepoIndex
 from fixcrew.language import Explanations
 from fixcrew.loop import Rejected
 from fixcrew.models import CheckResult, CoderMemory, FileEdit, Investigation, Issue, Plan
+from fixcrew.ports import ServiceError
 from fixcrew.reader import RepoReader
 
 ISSUE = Issue(number=3, title="Shipping at exactly 100.00", body="It should be free")
@@ -293,3 +294,61 @@ def test_a_vague_request_can_only_lead_to_a_question(crew):
     vague = REQUEST.model_copy(update={"request": "not good", "changes": "+ LIMIT = 1"})
     assert agents.investigate(vague).value.decision == "unclear"
     assert "LIMIT" not in str(model.requests[0][1])  # The first look is without any code.
+
+
+class Trying:
+    """A sandbox that remembers what was tried."""
+
+    def __init__(self, error=None):
+        self.tried, self.error = [], error
+
+    def try_code(self, test):
+        self.tried.append(test.path)
+        if self.error:
+            raise self.error
+        return "the total is 1500"
+
+
+def attempt(path="tests/test_try.py", code="def test_x():\n    print(1)"):
+    return "try_code", {"path": path, "code": code}
+
+
+def tool_results(model):
+    return [m["content"] for m in model.requests[-1][1] if m["role"] == "tool"]
+
+
+def test_detective_can_try_code_before_it_answers(crew):
+    agents, model = crew(READ, attempt(), findings())
+    agents.sandbox = Trying()
+    agents.investigate(ISSUE)
+    assert agents.sandbox.tried == ["tests/test_try.py"]
+    assert "the total is 1500" in tool_results(model)[-1]
+
+
+def test_tries_are_limited(crew):
+    agents, model = crew(READ, *[attempt()] * 5, findings())
+    agents.sandbox = Trying()
+    agents.investigate(ISSUE)
+    assert len(agents.sandbox.tried) == 3 and "No tries are left" in tool_results(model)[-1]
+
+
+@pytest.mark.parametrize(
+    "path", ["shop/cart.py", "tests/test_shop.py", "../test_x.py", ".github/test_x.py"]
+)
+def test_only_new_test_files_can_be_tried(crew, path):
+    agents, model = crew(READ, attempt(path), findings())
+    agents.sandbox = Trying()
+    agents.investigate(ISSUE)
+    assert agents.sandbox.tried == [] and "Not run" in tool_results(model)[-1]
+
+
+def test_a_failed_try_does_not_stop_the_detective(crew):
+    agents, model = crew(READ, attempt(), findings())
+    agents.sandbox = Trying(ServiceError("docker is gone"))
+    assert agents.investigate(ISSUE).value.proof_test
+    assert "docker is gone" in tool_results(model)[-1]
+
+
+def test_without_a_sandbox_there_is_nothing_to_try(crew):
+    agents, _ = crew()
+    assert agents._try_tool() == []

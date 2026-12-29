@@ -70,7 +70,7 @@ def ask(repo, server, tmp_path):  # noqa: F811
     def run(comment="/fix make the limit 150", user="dev", *, box=None, on_issue=False, **found):
         run.seen = []
 
-        def make_agents(index, client, settings, runner, on_use):
+        def make_agents(index, client, settings, runner, on_use, sandbox):
             root = index.reader.root
             run.agents = Agents(root, **found)
             run.seen.append((root, (root / "shop/only_here.py").exists(), settings))

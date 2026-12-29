@@ -69,6 +69,10 @@ class Sandbox(Protocol):
         """Pass if the proof test really fails on the unchanged code."""
         ...
 
+    def try_code(self, test: FileEdit) -> str:
+        """Run a throwaway test file on the unchanged code and return all that it shows."""
+        ...
+
     def run_tests(self, proof_test: FileEdit | None, edits: list[FileEdit]) -> CheckResult:
         """Pass if the proof test passes and no test that used to pass is broken."""
         ...

@@ -25,6 +25,7 @@ def live_comment(
     }
     stages = {
         "read": t("kodu okuyor", "reading the code"),
+        "run": t("kodu çalıştırıp bakıyor", "running the code to see"),
         "try_test": t("yazdığı testi deniyor", "trying the test it wrote"),
         "check_test": t("yazdığı testi kontrol ediyor", "checking the test it wrote"),
         "compare": t("eski davranışı karşılaştırıyor", "comparing the old behaviour"),
@@ -119,8 +120,8 @@ class LiveComment:
 
     def on_use(self, agent: str, tool: str, detail: str) -> None:
         # The Planner may already work while the Detective's line is still the active one.
-        if agent == self.active and not self.stage:
-            self.on_stage("read")
+        if agent == self.active and self.stage in ("", "read", "run"):
+            self.on_stage("run" if tool == "try_code" else "read")
 
     def on_step(self, step: Step) -> None:
         self.steps.append(step)

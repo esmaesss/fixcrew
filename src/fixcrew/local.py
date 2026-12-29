@@ -343,6 +343,7 @@ class Workspace:
         agents = self._make_agents(on_use, settings)
         agents.may_edit_tests = run.may_edit_tests
         with self._make_sandbox() as sandbox:
+            agents.sandbox = sandbox
             state = run_crew(
                 run.issue,
                 self.repo,

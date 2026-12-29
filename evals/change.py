@@ -133,7 +133,7 @@ def solve(request: Request, client: ModelClient) -> dict[str, Any]:
         index.update()
         try:
             with DockerSandbox(repo) as sandbox:
-                agents = ModelAgents(index, client, SETTINGS)
+                agents = ModelAgents(index, client, SETTINGS, sandbox=sandbox)
                 state = run_crew(issue, repo, agents, sandbox, SETTINGS)
                 found = state.get("investigation")
                 row |= {

@@ -84,7 +84,7 @@ def solve(bug: Bug, mode: str, client: ModelClient) -> dict[str, Any]:
         try:
             with DockerSandbox(repo) as sandbox:
                 if mode == "crew":
-                    agents = ModelAgents(index, client, SETTINGS)
+                    agents = ModelAgents(index, client, SETTINGS, sandbox=sandbox)
                     state = run_crew(issue, repo, agents, sandbox, SETTINGS)
                     row["claimed"] = state["outcome"] == "pull_request"
                     edits = state["patch"].edits if row["claimed"] else []

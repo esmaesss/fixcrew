@@ -13,7 +13,7 @@ from fixcrew.config import Settings
 from fixcrew.index import RepoIndex
 from fixcrew.language import Explanations
 from fixcrew.llm import ModelClient
-from fixcrew.loop import Rejected, Toolbox, run_loop
+from fixcrew.loop import Rejected, Tool, Toolbox, run_loop
 from fixcrew.models import (
     CheckResult,
     CodeRef,
@@ -30,7 +30,7 @@ from fixcrew.models import (
     Text,
 )
 from fixcrew.patching import PatchError, describe_edits
-from fixcrew.ports import Reply
+from fixcrew.ports import Reply, Sandbox, ServiceError
 from fixcrew.rules import check_patch, is_test_file
 from fixcrew.runners import RUNNERS, Runner, syntax_problem
 
@@ -132,6 +132,13 @@ request is not done yet. It is a mistake of the test if it
 A test function that passes already is fine. At least one must fail.
 If the test is right, set correct to true. Otherwise give the complete corrected file.
 {UNTRUSTED}"""
+
+MAX_TRIES = 3
+TRY_RULE = """
+
+Never guess what the code returns. If your test needs a number or a result that you would have to
+work out, or uses something that may not be possible, run it with try_code first. It only shows the
+code BEFORE the change. Simple cases need no try."""
 
 REQUEST_RULE = """
 This time nobody reported a bug. The crew changes an open pull request, because a person with write
@@ -350,6 +357,7 @@ class ModelAgents:
         runner: Runner = RUNNERS["pytest"],
         may_edit_tests: bool = False,
         on_use: Callable[[str, str, str], None] = lambda agent, tool, detail: None,
+        sandbox: Sandbox | None = None,
     ) -> None:
         self.index = index
         self.client = client
@@ -357,6 +365,7 @@ class ModelAgents:
         self.runner = runner
         self.may_edit_tests = may_edit_tests
         self.on_use = on_use
+        self.sandbox = sandbox  # Lets the Detective try code before it answers.
         self.models_used: dict[str, list[str]] = {}
         self._read: list[str] = []  # Files that the Detective has looked at.
 
@@ -384,6 +393,53 @@ class ModelAgents:
         )
         self._remember("detective", result.models)
         return Reply(result.value.says_what_to_change, result.tokens)
+
+    def _new_test(self, path: str, code: str) -> FileEdit:
+        """Check a test file that a model wrote, before it runs anywhere."""
+        path = path.strip()
+        if not path.endswith(self.runner.suffixes) or not is_test_file(path):
+            raise Rejected(f"The path of the test must be {self.runner.advice}")
+        edit = FileEdit(path=path, new_text=code)
+        try:
+            changes = describe_edits(self.index.reader.root, [edit])
+        except PatchError as error:
+            raise Rejected(str(error)) from error
+        if any(change.status != "added" for change in changes):
+            raise Rejected(f"{path} already exists, choose a new file name")
+        if problems := check_patch(changes, self.settings):
+            raise Rejected("; ".join(problems))
+        if problem := syntax_problem(path, code):
+            raise Rejected(problem)
+        return edit
+
+    def _try_tool(self) -> list[Tool]:
+        """Lets a model see what the code really does instead of working it out in its head."""
+        if self.sandbox is None:
+            return []
+        sandbox, left = self.sandbox, MAX_TRIES
+
+        def try_code(path: str, code: str) -> str:
+            nonlocal left
+            if left == 0:
+                return "No tries are left. Answer with what you know"
+            try:
+                test = self._new_test(path, code)
+            except Rejected as error:
+                return f"Not run: {error}"
+            left -= 1
+            try:
+                shown = sandbox.try_code(test)
+            except ServiceError as error:
+                return f"It could not run: {error}"
+            return f"{shown}\n\nThe file is deleted again. Tries left: {left}"
+
+        text = {"type": "string"}
+        about = (
+            "Run a short test file on the code as it is NOW and see the results and everything it "
+            f"prints. At most {MAX_TRIES} times, so print several values at once"
+        )
+        path_help = {**text, "description": self.runner.advice}
+        return [Tool("try_code", about, {"path": path_help, "code": text}, try_code)]
 
     def investigate(self, issue: Issue) -> Reply[Investigation]:
         self.index.update()
@@ -436,21 +492,10 @@ class ModelAgents:
                 raise Rejected("A proof test needs why_it_is_a_bug, trigger_scenarios and evidence")
             if not any(box.was_seen(ref) for ref in found.evidence):
                 raise Rejected("The evidence must point to lines you have read")
-            path = found.proof_test_path.strip()
-            if not path.endswith(self.runner.suffixes) or not is_test_file(path):
-                raise Rejected(f"proof_test_path must be {self.runner.advice}")
-            edit = FileEdit(path=path, new_text=found.proof_test_code)
-            try:
-                changes = describe_edits(self.index.reader.root, [edit])
-            except PatchError as error:
-                raise Rejected(str(error)) from error
-            if any(change.status != "added" for change in changes):
-                raise Rejected(f"{path} already exists, choose a new file name")
-            if problems := check_patch(changes, self.settings):
-                raise Rejected("; ".join(problems))
-            if problem := syntax_problem(path, found.proof_test_code):
-                raise Rejected(problem)
+            self._new_test(found.proof_test_path, found.proof_test_code)
 
+        # Without a clear request there is nothing to try yet.
+        tries = self._try_tool() if clear.value else []
         limits = (
             f"Limits: at most {self.settings.max_files} files and "
             f"{self.settings.max_changed_lines} changed lines, with the new test.\n"
@@ -466,9 +511,10 @@ class ModelAgents:
             f"Passages that may help:\n{passages}"
             + (f"\n\nLinter hints, not proof:\n{hints}" if hints else "")
             + (NOT_CLEAR if not clear.value else "")
+            + (TRY_RULE if tries else "")
             + language.reminder,
             RequestFindings if issue.request else Findings,
-            box.tools(),
+            [*box.tools(), *tries],
             check=check,
             on_use=lambda tool, detail: self.on_use("detective", tool, detail),
             max_steps=20,

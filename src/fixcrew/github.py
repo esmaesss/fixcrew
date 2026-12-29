@@ -650,7 +650,7 @@ class ActionRun:
                     raise TestsFail(failing)
             agents = self.make_agents(
                 index, self._client, settings, runner=runner,
-                on_use=live.on_use,
+                on_use=live.on_use, sandbox=sandbox,
             )  # fmt: skip
             state = run_crew(
                 issue, repo, agents, sandbox, settings,

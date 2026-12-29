@@ -27,6 +27,7 @@ from fixcrew.rules import SECRET_FILES, matches
 from fixcrew.runners import REPORT, RUNNERS, Runner, TestResults
 
 MAX_REPORT_BYTES = 20_000_000
+TRY_SECONDS = 60
 SKIPPED_FOLDERS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox"}
 
 
@@ -207,23 +208,34 @@ class DockerSandbox:
         return image
 
     def _test(
-        self, edits: Sequence[FileEdit], only: str | None = None
+        self,
+        edits: Sequence[FileEdit],
+        only: str | None = None,
+        *,
+        seconds: int | None = None,
+        prints: bool = False,
     ) -> tuple[TestResults | None, str]:
-        """Run the tests on a fresh copy. Results are None if they did not finish."""
+        """Run the tests on a fresh copy. Results are None if they did not finish.
+
+        `prints` also shows what passing tests print. Jest and Vitest always do that.
+        """
+        seconds = seconds or self.test_seconds
         image = self._prepare()
         describe_edits(self.repo, edits)  # Refuses paths that lead outside the repo.
         command = self.runner.command(only)
         deleted = [edit.path for edit in edits if edit.new_text is None]
         script = f'rm -f -- "$@"; exec {shlex.join(command)}'
+        if prints:
+            script = f"export PYTEST_ADDOPTS=-rP; {script}"
         code, output, report = self._execute(
             image,
             ["sh", "-c", script, "sh", *deleted],
             _pack_edits(edits),
             network="none",
-            seconds=self.test_seconds,
+            seconds=seconds,
         )
         if code is None:
-            return None, f"The tests did not finish in {self.test_seconds} seconds\n{output}"
+            return None, f"The tests did not finish in {seconds} seconds\n{output}"
         if report is None:
             return None, f"{self.runner.name} stopped without a report (exit code {code})\n{output}"
         try:
@@ -255,6 +267,11 @@ class DockerSandbox:
                 passed=False, details=f"The proof test does not fail on the current code\n{output}"
             )
         return CheckResult(passed=True, details=output)
+
+    def try_code(self, test: FileEdit) -> str:
+        results, output = self._test([test], only=test.path, seconds=TRY_SECONDS, prints=True)
+        listed = "\n".join(f"{name}: {result}" for name, result in (results or {}).items())
+        return f"{listed}\n\n{output}".strip()
 
     def run_tests(self, proof_test: FileEdit | None, edits: list[FileEdit]) -> CheckResult:
         baseline = self.baseline()
