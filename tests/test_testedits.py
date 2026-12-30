@@ -50,6 +50,10 @@ describe("cart", () => {
             ("tests/test_shop.py", "TestCart.test_empty"),
         ),
         ("test_shop.py::test_sum", ("test_shop.py", "test_sum")),
+        (
+            "base.py::tests.test_shop.TestCart::test_sum",
+            ("base.py", "tests.test_shop.TestCart.test_sum"),
+        ),
         ("a/b.test.js::cart adds", ("a/b.test.js", "cart adds")),
     ],
 )

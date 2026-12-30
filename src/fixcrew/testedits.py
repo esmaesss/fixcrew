@@ -27,8 +27,11 @@ def locate(name: str) -> tuple[str, str]:
     group, _, test = rest.partition("[")[0].rpartition("::")
     parts = group.split(".")
     stem = PurePosixPath(path).stem
-    # The middle part is `tests.test_shop.TestCart`. Only the classes matter.
-    classes = parts[len(parts) - parts[::-1].index(stem) :] if stem in parts else []
+    # The middle part is `tests.test_shop.TestCart`. Only the classes matter. A test inherited from
+    # another file names that file's module, so it stays whole and is found nowhere.
+    classes = (
+        parts[len(parts) - parts[::-1].index(stem) :] if stem in parts else parts if group else []
+    )
     return path, ".".join([*classes, test])
 
 
