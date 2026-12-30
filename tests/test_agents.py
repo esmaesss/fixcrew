@@ -207,6 +207,9 @@ CLEAR = ("submit", {"wanted": "make the limit 150", "says_what_to_change": True}
 NOT_CLEAR = ("submit", {"says_what_to_change": False})
 
 
+QUESTION = {"question": "What should change?", "choices": ["The limit is 150", "It is 200"]}
+
+
 def request_findings(**changes):
     data = {
         "decision": "change_behaviour",
@@ -234,7 +237,7 @@ def test_same_behaviour_never_brings_a_test(crew):
 
 
 def test_a_question_has_no_diagnosis(crew):
-    agents, _ = crew(CLEAR, READ, request_findings(decision="unclear"))
+    agents, _ = crew(CLEAR, READ, request_findings(decision="unclear", **QUESTION))
     found = agents.investigate(REQUEST).value
     assert not found.diagnosis and not found.proof_test and found.places
 
@@ -288,7 +291,7 @@ def test_a_tool_of_the_repo_does_not_run_in_place_of_the_linter(crew):
 
 
 def test_a_vague_request_can_only_lead_to_a_question(crew):
-    asks = request_findings(decision="unclear", notes="Which one?")
+    asks = request_findings(decision="unclear", **QUESTION)
     agents, model = crew(NOT_CLEAR, READ, request_findings(), asks)
     vague = REQUEST.model_copy(update={"request": "not good", "changes": "+ LIMIT = 1"})
     assert agents.investigate(vague).value.decision == "unclear"
@@ -427,3 +430,25 @@ def test_the_critic_checks_changed_tests(crew):
         except Exception:  # The answer may be refused. Only the question matters here.
             pass
         assert (CHECK_CHANGED_TESTS in str(model.requests[0][1][0]["content"])) == wanted
+
+
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        ({"question": ""}, "one sentence"),
+        ({"question": "x" * 201}, "one sentence"),
+        ({"choices": ["Only one"]}, "2 to 4 different"),
+        ({"choices": ["Same", "same"]}, "2 to 4 different"),
+        ({"choices": ["a", "b", "c", "d", "e"]}, "2 to 4 different"),
+        ({"choices": ["1. The limit is 150", "It is 200"]}, "Leave out the numbers"),
+        ({"choices": ["It is 150", "x" * 201]}, "one line"),
+        ({"question": "Is shop/cart.py:16 wrong?"}, "must not name lines"),
+    ],
+)
+def test_a_question_that_nobody_can_answer_is_corrected(crew, changes, problem):
+    bad = request_findings(decision="unclear", **QUESTION | changes)
+    good = request_findings(decision="unclear", **QUESTION)
+    agents, model = crew(NOT_CLEAR, READ, bad, good)
+    found = agents.investigate(REQUEST).value
+    assert (found.question, found.choices) == (QUESTION["question"], QUESTION["choices"])
+    assert problem in model.requests[-1][1][-1]["content"]

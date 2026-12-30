@@ -20,9 +20,11 @@ from fixcrew.agents import ModelAgents
 from fixcrew.config import Settings
 from fixcrew.crew import run_crew
 from fixcrew.index import RepoIndex, cache_folder
+from fixcrew.language import Texts
 from fixcrew.llm import ModelClient, load_keys
 from fixcrew.models import ChangedTests, FileEdit, Issue
 from fixcrew.ports import ServiceError
+from fixcrew.questions import Answer, read_answer, save_question
 from fixcrew.reader import RepoReader
 from fixcrew.sandbox import DockerSandbox
 from fixcrew.testedits import find_tests
@@ -38,6 +40,19 @@ STRANGER = (
 TESTS = "tests/test_shop.py"
 DISCOUNT_TEST = "def test_discount():\n    cart = Cart()\n    cart.add(1, 2_000)\n"
 DISCOUNT_TEST += "    assert cart.getSum(0.1) == 2_300\n\n\n"
+
+
+LIMITS = [f"Kargo {limit},00 ve üzerindeki sepetlerde bedava olsun" for limit in (150, 200)]
+LIMIT_TEST = CART + "def test_hidden():\n    assert total(14_000) == 14_500\n"
+LIMIT_TEST += "    assert total(16_000) == 16_000\n"
+
+
+def answered(words: str, head: str = "now") -> str:
+    """The request that `/fix <words>` stands for, after a question about "bu olmamış"."""
+    body = save_question("Kargo hangi tutardan sonra bedava olsun?", LIMITS, "bu olmamış", head)
+    answer = read_answer(words, [{"id": 1, "body": body}], "now", Texts(True))
+    assert isinstance(answer, Answer)
+    return answer.request
 
 
 @dataclass(frozen=True)
@@ -165,6 +180,9 @@ REQUESTS = [
         tests_too=True,
         before=((TESTS, "fetchone()[0] == 0", "fetchone()[0] == 1"),),
     ),
+    Request("answer", answered("1"), "change_behaviour", LIMIT_TEST),
+    Request("answer-more", answered("2 ama sınır 150 olsun"), "change_behaviour", LIMIT_TEST),
+    Request("answer-outdated", answered("1", "before"), "unclear"),
     Request("vague", "bu olmamış", "unclear"),
     Request("no-value", "make shipping cheaper", "unclear"),
     Request("big", "kredi kartıyla ödeme sistemi ekle", "too_big"),
@@ -224,6 +242,8 @@ def solve(request: Request, client: ModelClient) -> dict[str, Any]:
                     "outcome": state["outcome"],
                     "reason": state["reason"],
                     "notes": found.notes if found else "",
+                    "question": found.question if found else "",
+                    "choices": found.choices if found else [],
                     "tokens": state["tokens"],
                     "attempts": state.get("attempts", 0),
                     "steps": [f"{s.agent}: {s.result}" for s in state["steps"]],

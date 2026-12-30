@@ -1,11 +1,12 @@
 """The four AI agents of the fix workflow, implementing the `Agents` port."""
 
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -87,11 +88,22 @@ Read the code that is involved AND the tests that use it, then choose one decisi
 - unclear: the request can mean different changes, or a needed value is missing. Also if it only
   says that something is wrong or not good, without what should be different, and the comments do
   not say it either. Changes that are already in the pull request are not a request. Never guess.
-  Ask ONE short question in notes and give 2 to 4 concrete choices that fit this code.
+  Put ONE question into question and 2 to 4 answers into choices. They are read by a person who
+  does not have the code in mind:
+  - The question is one short, natural sentence about what the program should do. Do not repeat or
+    translate the request, and name no files, functions or line numbers unless the person did.
+  - Each choice is a complete change that could be made exactly as written, with every value it
+    needs. Say what the user of the program would notice. The choices differ clearly.
+  - Every choice changes what the program does now. So never offer the present behaviour, not even
+    as "keep it", and no "something else": the person can always write another request.
+  - Write amounts as people read them, not as they are stored: 100.00 and not 10000 cents.
 - too_big: it needs a new feature from scratch or clearly more than the limits below. Say in notes
   why, and which first small step could be asked for instead.
 - already_done: the code already does it. Say in notes where.
 - not_allowed: it needs a change in .github, secret files, test settings or dependencies.
+If <request> contains a question of FixCrew and the person's answer, that question is settled: do
+what the chosen answer says. Words added to the answer are the person's last word and replace what
+differs from them in the chosen answer. That is no contradiction, so never ask about it again.
 For change_behaviour write ONE new test file that fails now because the request is not done yet, and
 passes once it is.
 - Look at the existing tests first and use the same imports and style. Choose a new file name in the
@@ -111,7 +123,8 @@ CLEAR_PROMPT = f"""Somebody wrote a request about a pull request. Decide whether
 WHAT should be different. You do not see the code on purpose: never guess from what the code could
 need.
 - It says it: "the limit should be 150", "rename x to y", "return an empty list instead of failing",
-  "do what Ali suggested" if the comments contain that suggestion.
+  "do what Ali suggested" if the comments contain that suggestion. Also if the person chose one of
+  the numbered answers to a question and that answer says it.
 - It does not: "this is not good", "wrong", "do it properly", "raise the timeout" without a value.
 Small gaps, such as which file it is about, do not matter: the code will answer them.
 If the request is an answer to a question of FixCrew in the comments, read the two together.
@@ -121,7 +134,7 @@ Copy the words that say what should be different into wanted, or leave it empty.
 NOT_CLEAR = """
 
 A first reader found that the request does not say what should be different. So the decision is
-unclear. Read the code, then ask in notes ONE short question with 2 to 4 concrete choices."""
+unclear. Read the code, then fill in question and choices."""
 
 PROOF_PROMPT = f"""You are Detective in a crew that changes an open pull request. A test was written
 for the change in <request> and has just run on the code BEFORE the change. From now on nobody can
@@ -239,6 +252,10 @@ class Findings(BaseModel):
     proof_test_code: str = ""
 
 
+NUMBERED = re.compile(r"(\d+|[a-zA-Z])[.)]\s")
+LINE_OF_CODE = re.compile(r"\w\.\w+:\d")
+
+
 class RequestFindings(BaseModel):
     decision: Literal[
         "tests_must_change", "change_behaviour", "keep_behaviour", "unclear", "too_big",
@@ -251,6 +268,8 @@ class RequestFindings(BaseModel):
     evidence: list[CodeRef] = []
     proof_test_path: str = ""
     proof_test_code: str = ""
+    question: Annotated[str, Field(description="Only for unclear: one short question")] = ""
+    choices: Annotated[list[str], Field(description="Only for unclear: 2 to 4 answers")] = []
 
     def as_findings(self) -> Findings:
         changes = self.decision in ("change_behaviour", "keep_behaviour", "only_tests")
@@ -370,6 +389,21 @@ def _issue_text(issue: Issue) -> str:
             f"Comments, oldest first:\n{issue.comments}\n</pull_request>"
         )
     return f"<issue number={issue.number}>\n{issue.title}\n\n{issue.body[:12_000]}\n</issue>"
+
+
+def _question_problem(question: str, choices: list[str]) -> str:
+    """Why people could not answer this question with a number."""
+    if not question or len(question) > 200 or "\n" in question:
+        return "question must be one sentence with at most 200 characters"
+    if not 2 <= len(choices) <= 4 or len({choice.lower() for choice in choices}) < len(choices):
+        return "choices needs 2 to 4 different answers to the question"
+    if any(not choice or len(choice) > 200 or "\n" in choice for choice in choices):
+        return "Each choice must be one line with at most 200 characters"
+    if any(NUMBERED.match(choice) for choice in choices):
+        return "Leave out the numbers before the choices. The program adds them"
+    if any(LINE_OF_CODE.search(text) for text in (question, *choices)):
+        return "question and choices must not name lines of files. Put these into evidence"
+    return ""
 
 
 def _listed(names: list[str]) -> str:
@@ -528,8 +562,14 @@ class ModelAgents:
             if not clear.value and answer.decision != "unclear":
                 raise Rejected(
                     "The request does not say what should be different. The decision must be "
-                    "unclear, with one question to the person in notes"
+                    "unclear, with a question to the person and choices"
                 )
+            if answer.decision == "unclear":
+                answer.question = answer.question.strip()
+                answer.choices = [choice.strip() for choice in answer.choices]
+                if problem := _question_problem(answer.question, answer.choices):
+                    raise Rejected(problem)
+                language.check(answer.question, " ".join(answer.choices))
             read = [ref for ref in answer.evidence if box.was_seen(ref)]
             if answer.decision == "tests_must_change" and not any(
                 is_test_file(ref.path) for ref in read
@@ -614,6 +654,9 @@ class ModelAgents:
         found = result.value
         decision: Decision = "fix_bug"
         failing: list[FailingTest] = []
+        asks: dict[str, Any] = {}
+        if isinstance(found, RequestFindings) and found.decision == "unclear":
+            asks = {"question": found.question, "choices": found.choices}
         if isinstance(found, ChangeableFindings):
             failing = found.failing_tests
         if isinstance(found, RequestFindings):
@@ -639,6 +682,7 @@ class ModelAgents:
             places=evidence,
             must_pass=[item.name for item in failing if item.cause == "code"],
             outdated=[item.name for item in failing if item.cause == "test"],
+            **asks,
         )
         return Reply(value, clear.tokens + result.tokens)
 

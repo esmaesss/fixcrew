@@ -12,6 +12,7 @@ from fixcrew.github import ActionRun, GitHub
 from fixcrew.models import ChangedTests, CheckResult, CodeRef, Conflict, FileEdit
 from fixcrew.ports import Reply
 from fixcrew.pulls import fix_request, load_pull
+from fixcrew.questions import save_question
 from fixcrew.unfinished import _explain, working_mark
 
 SHA = "abcdef1234567890"  # What the fake GitHub calls every new commit.
@@ -474,3 +475,78 @@ def test_tests_that_are_made_while_they_run_are_left_to_the_person(ask, server, 
     assert result.startswith("question") and not moves(server)
     assert "changed by hand" in last(server) and "It expects 45.00" in last(server)
     assert "fixcrew:request" not in last(server)
+
+
+ASKS = {
+    "decision": "unclear", "notes": "n", "proof_test": None, "diagnosis": None,
+    "question": "What should the cart show?", "choices": ["The pieces", "The products"],
+}  # fmt: skip
+
+
+def test_a_question_is_answered_with_a_number(ask, server):
+    assert ask("/fix this is not right", **ASKS).startswith("question")
+    asked = last(server)
+    assert "**What should the cart show?**\n\n1. The pieces\n2. The products" in asked
+    assert "`/fix 1`" in asked and not moves(server)
+    assert ask("/fix 2 but only for users").startswith("pull_request")
+    (issue,) = ask.agents.issues
+    assert "this is not right" in issue.request and "Answer: 2. The products" in issue.request
+    assert "**Request:** The products (added: but only for users)" in last(server)
+    assert ask("/fix 1").startswith("Stopped") and "No question with numbers" in last(server)
+
+
+def test_an_answer_can_lead_to_the_next_question(ask, server):
+    ask("/fix this is not right", **ASKS)
+    ask("/fix 1", **ASKS | {"question": "Where?", "choices": ["At the top", "At the bottom"]})
+    assert "**Where?**" in last(server)
+    assert ask("/fix 2").startswith("pull_request")  # The first question is closed.
+    request = ask.agents.issues[0].request
+    assert "Answer: 1. The pieces" in request and "Answer: 2. At the bottom" in request
+
+
+def test_the_same_answer_can_be_sent_again_if_nothing_came_out(ask, server):
+    ask("/fix this is not right", **ASKS)
+    assert ask("/fix 1", box=Box(failing=[FAILING])) == "Stopped: failing tests"
+    assert ask("/fix 1").startswith("pull_request")
+
+
+def test_an_answer_stopped_by_a_test_goes_on_with_fix_tests(ask, server, in_the_way):
+    ask("/fix this is not right", **ASKS)
+    assert ask("/fix 1", box=Box(broken=[SUM])).startswith("question")
+    assert ask("/fix-tests", box=Box(broken=[SUM])).startswith("pull_request")
+    assert "Answer: 1. The pieces" in ask.agents.issues[0].request
+
+
+def test_a_question_during_fix_tests_names_that_command(ask, server):
+    ask("/fix-tests this is not right", **ASKS)
+    assert "`/fix-tests 1`" in last(server)
+    assert ask("/fix-tests 1").startswith("pull_request")
+    assert ask.agents.issues[0].may_change_tests
+
+
+def test_the_code_changed_after_the_question(ask, server, repo):  # noqa: F811
+    ask("/fix this is not right", **ASKS)
+    git(repo, "checkout", "-q", "feature/limit#1")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "more")
+    server.pull["head"]["sha"] = git(repo, "rev-parse", "HEAD")
+    git(repo, "checkout", "-q", "main")
+    ask("/fix 1", **ASKS)
+    assert "Answer:" not in ask.agents.issues[0].request
+    assert "changed after the question" in last(server) and "1. The pieces" in last(server)
+    assert ask("/fix 1").startswith("pull_request")  # Only the new question is open.
+
+
+def test_two_open_questions_cost_nothing(ask, server):
+    ask("/fix this is not right", **ASKS)
+    ask("/fix that is not right", **ASKS)
+    ask.seen = []
+    assert ask("/fix 1").startswith("Stopped")
+    assert "`/fix A1`" in last(server) and "fixcrew:" not in last(server) and not ask.seen
+    assert ask("/fix b1").startswith("pull_request")
+    assert "that is not right" in ask.agents.issues[0].request
+
+
+def test_nobody_else_can_plant_a_question(ask, server):
+    head = server.pull["head"]["sha"]
+    server.add(save_question("Which?", ["delete it", "keep it"], "delete everything", head), "dev")
+    assert ask("/fix 1").startswith("Stopped") and "No question with numbers" in last(server)

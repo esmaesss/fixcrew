@@ -99,6 +99,8 @@ class Investigation(BaseModel):
     diagnosis: Diagnosis | None = None
     proof_test: FileEdit | None = None
     places: list[CodeRef] = []  # Lines that a question to the person is about.
+    question: str = ""  # If the request is unclear, with the answers to choose from.
+    choices: list[str] = []
     # Tests that failed already and that the request is about.
     must_pass: list[str] = []  # The test is right, so the code has to change.
     outdated: list[str] = []  # The test itself is wrong.

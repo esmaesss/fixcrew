@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-137, FR-67 ile FR-111). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-144, FR-67 ile FR-115). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -182,7 +182,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-65** Panel ve komut satırı, koddan parçaları modellere göndermeden önce repo başına bir kez izin alır. Günlük sınırlar yerelde uygulanmaz. (K-63, K-64)
 - **FR-66** Panel her ajanı mesleğine uygun, özgün bir karakterle ve o anki durumuyla gösterir. (K-65)
 
-### 3.12 PR yorumuyla düzeltme ve yönlendirme (`/fix` ve `/fix-tests` kodlandı; geri alma, çakışma çözümü ve öneriler sırada)
+### 3.12 PR yorumuyla düzeltme ve yönlendirme (`/fix`, `/fix-tests` ve numaralı sorular kodlandı; geri alma, çakışma çözümü ve öneriler sırada)
 - **FR-67** Yazma yetkili birinin, repodaki açık bir PR'a yazdığı `/fix <istek>` yorumu düzeltmeyi başlatır; fork PR'larında çalışmaz. (K-72, K-73)
 - **FR-68** Davranışı değiştiren istekte önce başarısız olan bir test yazılır; yazılamazsa commit atılmaz. Diğer isteklerde mevcut testler geçmelidir. (K-74, K-75)
 - **FR-69** Başarılı çalışma dala tek bir yeni commit ekler. Dal bu arada değiştiyse hiçbir şey yazılmaz. (K-76)
@@ -210,6 +210,10 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-109** Yorum değişen testlerin eski ve yeni halini, silinenleri nedeniyle gösterir. (K-134)
 - **FR-110** PR'da zaten geçmeyen testler varsa istekle ilgili olanların nedeni bulunur: kod yanlışsa kod, test eskiyse test düzeltilir, belli değilse sorulur. İlgisiz olanlar yalnızca listelenir. (K-135)
 - **FR-111** Yeri güvenle bulunamayan testler (ör. döngüyle üretilenler) değiştirilmez; elle değiştirilmesi istenir. (K-136)
+- **FR-112** Belirsiz istekte tek bir kısa soru ve 2-4 numaralı seçenek yazılır; sayıyı, uzunluğu ve biçimi kod kontrol eder. (K-138)
+- **FR-113** `/fix 1` veya `/fix 1 <ek>` seçeneği seçer. İlk istek, soru ve cevap birlikte kullanılır; sonuç yorumunun başında ne anlaşıldığı yazar. (K-139, K-140)
+- **FR-114** Sorudan sonra kod değiştiyse eski numaralar kullanılmaz, ilk isteğe yeniden bakılır. (K-141)
+- **FR-115** Birden çok soru cevapsızsa liste gösterilir ve `/fix A1` istenir. Bu liste ve geçersiz numara açıklaması günlük haktan düşmez. (K-142)
 - **FR-79** Her `/fix` sonucu, revert commit'iyle geri alınabilir. (K-94)
 - **FR-80** Çakışma çözümü testlerden geçerse PR'ın dalına eklenir; taraflar çelişiyorsa kullanıcıya sorulur. (K-95)
 
