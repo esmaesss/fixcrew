@@ -12,10 +12,12 @@ from langgraph.graph import END, START, StateGraph
 
 from fixcrew.config import Settings
 from fixcrew.models import (
+    ChangedTests,
     CheckResult,
     CoderMemory,
     FailedAttempt,
     FileEdit,
+    FixExplanation,
     Investigation,
     Issue,
     Patch,
@@ -24,14 +26,17 @@ from fixcrew.models import (
 from fixcrew.patching import PatchError, describe_edits
 from fixcrew.ports import Agents, Reply, Sandbox, ServiceError
 from fixcrew.rules import check_patch, is_test_file
+from fixcrew.testedits import locate, not_found, problem_with, same_tests
 
 Outcome = Literal[
     "pull_request", "draft_pull_request", "awaiting_plan_approval", "question", "report"
 ]
 # The Detective may end a request with a word to the person instead of a change.
-MAY_CHANGE = ("fix_bug", "change_behaviour", "keep_behaviour")
+MAY_CHANGE = ("fix_bug", "change_behaviour", "keep_behaviour", "only_tests")
+NEEDS_NO_PROOF = ("keep_behaviour", "only_tests")
 
 PROOF_CORRECTIONS = 2
+TEST_TRIES = 3  # Tries to adapt the existing tests to one attempt of the Coder.
 REPLAN_AFTER = 2  # Failed attempts before the Planner gets one chance to change the plan.
 
 
@@ -61,6 +66,7 @@ class CrewState(TypedDict, total=False):
     plan: Plan
     replanned: bool
     patch: Patch
+    changed_tests: ChangedTests | None  # Only if a person allowed it for this run.
     tests: CheckResult
     kept: int  # Old behaviours that were tested before and after the final patch.
     passed: bool
@@ -98,6 +104,31 @@ def _patch_problems(
     except PatchError as error:
         return [str(error)]
     return check_patch(changes, settings, may_edit_tests=may_edit_tests)
+
+
+def _test_problems(
+    repo: Path, patch: Patch, proof: FileEdit | None, settings: Settings,
+    changed: ChangedTests, allowed: list[str],
+) -> list[str]:  # fmt: skip
+    """What a change of existing tests does that nobody allowed."""
+    names: dict[str, set[str]] = {}
+    for path, test in map(locate, allowed):
+        names.setdefault(path, set()).add(test)
+    deleted: dict[str, set[str]] = {}
+    for path, test in map(locate, changed.deleted):
+        deleted.setdefault(path, set()).add(test)
+    if others := {edit.path for edit in changed.edits} - set(names):
+        return [f"{path}: this file may not be changed now" for path in sorted(others)]
+    everything = patch.model_copy(update={"edits": [*patch.edits, *changed.edits]})
+    problems = _patch_problems(repo, everything, proof, settings, True)
+    if problems:
+        return problems
+    for edit in changed.edits:
+        before = (repo / edit.path).read_bytes().decode("utf-8")
+        gone = deleted.pop(edit.path, set())
+        problems.append(problem_with(edit, before, names[edit.path], gone))
+    problems += [f"{path}: nothing was deleted there" for path in deleted]
+    return [problem for problem in problems if problem]
 
 
 def run_crew(
@@ -150,6 +181,8 @@ def run_crew(
             result = found.decision.replace("_", " ")
         elif found.decision == "keep_behaviour":
             result = "behaviour stays the same"
+        elif found.decision == "only_tests":
+            result = "only tests have to change"
         if found.proof_test:
             check = confirm(found.proof_test)
             if state["issue"].request and check.passed:
@@ -173,9 +206,14 @@ def run_crew(
                 # Drop the test: it shows nothing and must not end up in a pull request.
                 notes = f"{found.notes}\nThe proof test was not accepted: {check.details}"
                 found = found.model_copy(update={"proof_test": None, "notes": notes})
+        no_code = {}
+        if found.decision == "only_tests":  # Then there is no work for the Planner and the Coder.
+            why = FixExplanation(reasoning=found.notes, pros=[], cons=[])
+            no_code = {"patch": Patch(edits=[], explanation=why), "attempts": 1}
         return {
             "investigation": found,
             "proven": proven,
+            **no_code,
             **log("detective", result, tokens, since),
         }
 
@@ -219,26 +257,79 @@ def run_crew(
             **log("coder", result, reply.tokens, since),
         }
 
+    def change_tests(
+        state: CrewState, names: list[str], check: CheckResult
+    ) -> tuple[ChangedTests | None, CheckResult, int]:
+        """Adapt the tests that are in the way. Code makes sure that no others are touched."""
+        on_stage("change_tests")
+        issue, found, patch, tokens = state["issue"], state["investigation"], state["patch"], 0
+        failures = state.get("failures", [])
+        rejected = failures and failures[-1].source == "review"
+        complaint = failures[-1].details if rejected else ""
+        for _ in range(TEST_TRIES):
+            reply = agents.change_tests(issue, found, patch.edits, names, check.details, complaint)
+            tokens, changed = tokens + reply.tokens, reply.value
+            if problems := _test_problems(repo, patch, found.proof_test, settings, changed, names):
+                complaint = "; ".join(problems)
+                continue
+            gone = {locate(name) for name in changed.deleted}
+            result = sandbox.run_tests(
+                found.proof_test,
+                [*patch.edits, *changed.edits],
+                must_pass=[*found.must_pass, *(n for n in names if locate(n) not in gone)],
+                deleted=list(changed.deleted),
+            )
+            if result.passed:
+                return changed, result, tokens
+            complaint = result.details
+        details = f"The existing tests could not be adapted:\n{complaint}"
+        return None, CheckResult(passed=False, details=details), tokens
+
     def tester(state: CrewState) -> dict[str, Any]:
         since = clock()
         patch = state["patch"]
-        found, tokens = state["investigation"], 0
-        check = sandbox.run_tests(found.proof_test, patch.edits)
+        issue, found, tokens = state["issue"], state["investigation"], 0
+        allowed = issue.may_change_tests
+        check = sandbox.run_tests(found.proof_test, patch.edits, must_pass=found.must_pass)
         result = "tests passed" if check.passed else "tests failed"
+        to_change = found.outdated if check.passed or check.broken else []
         # `broken` means that the new test passes. If an old one must change, no attempt can help.
-        if check.broken and found.decision == "change_behaviour" and not may_edit_tests:
+        judged = found.decision == "change_behaviour" or (issue.request and allowed)
+        if check.broken and judged and not may_edit_tests:
             on_stage("in_the_way")
             try:
-                reply = agents.test_in_the_way(state["issue"], found, patch.edits, check)
+                reply = agents.test_in_the_way(issue, found, patch.edits, check)
             except ServiceError:
                 reply = Reply(None)  # Then go on as after any failed attempt.
             tokens = reply.tokens
-            if reply.value:
+            in_the_way = reply.value.tests if reply.value else []
+            places = {locate(name) for name in in_the_way}
+            mistakes = [name for name in check.broken if locate(name) not in places]
+            if reply.value and not allowed:
                 result = "an existing test is in the way"
                 asks = {"notes": reply.value.notes, "places": reply.value.places}
                 found = found.model_copy(update={"decision": "tests_must_change", **asks})
+            to_change = [] if mistakes else [*to_change, *in_the_way]
+            if mistakes and in_the_way:
+                # Otherwise the Coder would try to please tests that cannot stay as they are.
+                note = f"Somebody else adapts these later, ignore them: {', '.join(in_the_way)}"
+                check = check.model_copy(update={"details": f"{note}\n{check.details}"})
+            if reply.value and allowed and not mistakes and not_found(repo, in_the_way):
+                asks = {"notes": reply.value.notes, "places": reply.value.places}
+                found = found.model_copy(update=asks)
+        changed = None
+        if allowed and not_found(repo, to_change):
+            # Nobody could check that only these tests change, so a person has to do it.
+            result = "the tests cannot be told apart from the rest of their file"
+            found = found.model_copy(update={"decision": "tests_must_change"})
+            check = check.model_copy(update={"passed": False})
+        elif allowed and to_change:
+            changed, check, used = change_tests(state, same_tests(to_change), check)
+            tokens += used
+            result = "tests adapted and passed" if check.passed else "tests could not be adapted"
         return {
             "investigation": found,
+            "changed_tests": changed,
             "tests": check,
             "passed": check.passed,
             "failures": [] if check.passed else [failure(state, "tests", check.details, patch)],
@@ -248,13 +339,15 @@ def run_crew(
     def critic(state: CrewState) -> dict[str, Any]:
         since = clock()
         patch = state["patch"]
-        reply = agents.review(state["issue"], state["investigation"], patch.edits, state["tests"])
+        changed = state.get("changed_tests")
+        edits = [*patch.edits, *(changed.edits if changed else [])]
+        reply = agents.review(state["issue"], state["investigation"], edits, state["tests"])
         passed, details, kept = reply.value.passed, reply.value.details, 0
         result = "approved" if passed else "rejected"
         test = reply.value.old_behaviour_test
         if passed and test:
             on_stage("compare")
-            compared = sandbox.compare(test, patch.edits)
+            compared = sandbox.compare(test, edits)
             kept = compared.kept
             if compared.broken:
                 passed, result = False, "old behaviour is broken"
@@ -310,6 +403,8 @@ def run_crew(
                 and found.diagnosis is not None
             )
         )
+        if found.decision == "only_tests":
+            return "tester" if found.diagnosis and found.outdated else "finish"
         return "planner" if may_continue else "finish"
 
     def after_planner(state: CrewState) -> str:
@@ -326,6 +421,8 @@ def run_crew(
                 return "finish"
             if state["passed"]:
                 return next_node
+            if state["investigation"].decision == "only_tests":
+                return "finish"  # The Coder has nothing to do here.
             limit = settings.max_attempts
             if limit != "unlimited" and state["attempts"] >= limit:
                 return "finish"
@@ -344,7 +441,7 @@ def run_crew(
         if decision not in MAY_CHANGE:
             return {"outcome": "question", "reason": decision}
         if last_agent == "critic" and state["passed"]:
-            if state["proven"] or decision == "keep_behaviour":
+            if state["proven"] or decision in NEEDS_NO_PROOF:
                 return {"outcome": "pull_request", "reason": "Tests passed and critic approved"}
             return {
                 "outcome": "draft_pull_request",
@@ -357,6 +454,8 @@ def run_crew(
             return {"outcome": "report", "reason": f"The {what} could not be proven with a test"}
         if last_agent == "planner":
             return {"outcome": "awaiting_plan_approval", "reason": "The plan needs approval"}
+        if decision == "only_tests":
+            return {"outcome": "report", "reason": "The tests could not be corrected"}
         return {"outcome": "report", "reason": f"No working fix in {state['attempts']} attempts"}
 
     graph = StateGraph(CrewState)
@@ -367,7 +466,7 @@ def run_crew(
     graph.add_conditional_edges(
         START, lambda _: "coder" if approved else "detective", ["coder", "detective"]
     )
-    graph.add_conditional_edges("detective", after_detective, ["planner", "finish"])
+    graph.add_conditional_edges("detective", after_detective, ["planner", "tester", "finish"])
     graph.add_conditional_edges("planner", after_planner, ["coder", "finish"])
     graph.add_conditional_edges("coder", after_check("tester"), ["tester", *retry])
     graph.add_conditional_edges("tester", after_check("critic"), ["critic", *retry])

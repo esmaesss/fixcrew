@@ -25,6 +25,7 @@ from fixcrew.patching import describe_edits
 from fixcrew.ports import ServiceError
 from fixcrew.rules import SECRET_FILES, matches
 from fixcrew.runners import REPORT, RUNNERS, Runner, TestResults
+from fixcrew.testedits import locate
 
 MAX_REPORT_BYTES = 20_000_000
 SKIPPED_FOLDERS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".tox"}
@@ -99,6 +100,7 @@ class DockerSandbox:
         ]
         self._image: str | None = None
         self._baseline: TestResults | None = None
+        self._baseline_output = ""
 
     def __enter__(self) -> Self:
         return self
@@ -237,11 +239,15 @@ class DockerSandbox:
             results, output = self._test([])
             if results is None:
                 raise ServiceError(f"The repo's own tests cannot run in the sandbox: {output}")
-            self._baseline = results
+            self._baseline, self._baseline_output = results, output
         return self._baseline
 
     def failing_tests(self) -> list[str]:
         return [test for test, result in self.baseline().items() if result in ("failed", "error")]
+
+    def failing_details(self) -> str:
+        self.baseline()
+        return self._baseline_output
 
     def confirm_bug(self, proof_test: FileEdit) -> CheckResult:
         results, output = self._test([proof_test], only=proof_test.path)
@@ -256,7 +262,14 @@ class DockerSandbox:
             )
         return CheckResult(passed=True, details=output)
 
-    def run_tests(self, proof_test: FileEdit | None, edits: list[FileEdit]) -> CheckResult:
+    def run_tests(
+        self,
+        proof_test: FileEdit | None,
+        edits: list[FileEdit],
+        *,
+        must_pass: Sequence[str] = (),
+        deleted: Sequence[str] = (),
+    ) -> CheckResult:
         baseline = self.baseline()
         all_edits = [*edits, *([proof_test] if proof_test else [])]
         if proof_test:
@@ -268,10 +281,22 @@ class DockerSandbox:
         results, output = self._test(all_edits)
         if results is None:
             return CheckResult(passed=False, details=output)
+        now: dict[tuple[str, str], set[str]] = {}
+        for test, result in results.items():
+            # A test that was skipped before may stay so. A new skip is no way to pass.
+            if not (result == "skipped" and baseline.get(test) == "skipped"):
+                now.setdefault(locate(test), set()).add(result)
+        failing = [name for name in must_pass if now.get(locate(name)) != {"passed"}]
+        there = [name for name in deleted if locate(name) in now]
+        if failing or there:
+            lists = [("These tests must pass", failing), ("These should be deleted", there)]
+            text = "\n".join(f"{title}: {', '.join(names)}" for title, names in lists if names)
+            return CheckResult(passed=False, details=f"{text}\n{output}")
+        watched = {locate(name) for name in (*must_pass, *deleted)}
         broken = [
             test
             for test, result in baseline.items()
-            if result == "passed" and results.get(test) != "passed"
+            if result == "passed" and results.get(test) != "passed" and locate(test) not in watched
         ]
         if broken:
             names = "\n".join(broken[:20])

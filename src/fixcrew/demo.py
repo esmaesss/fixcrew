@@ -1,5 +1,6 @@
 """Scripted agents that show the workflow without any AI model, API key, network or sandbox."""
 
+from collections.abc import Sequence
 from pathlib import Path
 
 from fixcrew.models import (
@@ -87,10 +88,15 @@ class DemoSandbox:
     def failing_tests(self) -> list[str]:
         return []
 
+    def failing_details(self) -> str:
+        return ""
+
     def confirm_bug(self, proof_test: FileEdit) -> CheckResult:
         return CheckResult(passed=True)
 
-    def run_tests(self, proof_test: FileEdit | None, edits: list[FileEdit]) -> CheckResult:
+    def run_tests(
+        self, proof_test: FileEdit | None, edits: list[FileEdit], **_: Sequence[str]
+    ) -> CheckResult:
         self.runs += 1
         return CheckResult(passed=self.runs > 2, details="test_average_of_empty_list failed")
 

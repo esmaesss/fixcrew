@@ -60,6 +60,8 @@ class FakeGitHub:
                 self.pull["head"]["sha"] = self.moved_to
                 return httpx.Response(422, json={"message": "Update is not a fast forward"})
             return httpx.Response(200, json={})
+        if path.startswith("/git/commits/"):
+            return httpx.Response(200, json={"tree": {"sha": "tree-of-first"}})
         if path.startswith("/git/"):
             return httpx.Response(201, json={"sha": "abcdef1234567890"})
         if path == "/pulls" and request.method == "GET":

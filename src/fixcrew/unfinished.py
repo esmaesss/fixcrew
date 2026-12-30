@@ -36,8 +36,10 @@ def _explain(repo: str, body: str, mark: re.Match[str]) -> str:
     t = Texts(language == "tr")
     if again == "/ask":
         how = t("sorunu `/ask` ile yeniden yaz", "ask your question with `/ask` once more")
-    elif again == "/fix":
-        how = t("isteğini `/fix` ile yeniden yaz", "write your request with `/fix` once more")
+    elif again in ("/fix", "/fix-tests"):
+        how = t(
+            f"isteğini `{again}` ile yeniden yaz", f"write your request with `{again}` once more"
+        )
     elif again.startswith("/"):
         how = t(f"yeniden `{again}` yaz", f"write `{again}` once more")
     else:

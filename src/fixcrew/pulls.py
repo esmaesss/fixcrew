@@ -117,7 +117,9 @@ def why_not(t: Texts, pull: Pull, default_branch: str) -> str:
     return ""
 
 
-def as_issue(github: Api, pull: Pull, request: str, comment: int) -> Issue:
+def as_issue(
+    github: Api, pull: Pull, request: str, comment: int, *, may_change_tests: bool = False
+) -> Issue:
     """The request together with the changes and the talk in the pull request."""
     return Issue(
         number=pull.number,
@@ -126,6 +128,7 @@ def as_issue(github: Api, pull: Pull, request: str, comment: int) -> Issue:
         request=request,
         changes=_diff(github, pull),
         comments=_talk(github, pull, comment),
+        may_change_tests=may_change_tests,
     )
 
 

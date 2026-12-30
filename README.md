@@ -98,6 +98,7 @@ be run again at any time. Add `--lang tr` for Turkish.
 | Label `ai-fix-approved` | Write access | Continues after a plan, if `require_plan_approval` is on |
 | Comment `/ask <question>`, or start a new issue with it | Read access* | An answer with links to the lines |
 | Comment `/fix <request>` on a pull request | Write access | One tested commit on its branch, or a question |
+| Comment `/fix-tests` or `/fix-tests <request>` | Write access | The same, and tests in the way may change |
 | Comment `/review` on a pull request | Write access | Comments with suggestions you can accept |
 | Push to the default branch | Write access | The search index for later questions is updated |
 
@@ -109,13 +110,23 @@ per person. Set `ask_permission: write` to change that. Private repos are off un
 
 - If the behaviour changes, a new test must fail before and pass after the change. For a rename or a
   comment the existing tests must pass.
-- It never changes existing tests. If one is in the way, FixCrew stops and shows it. `/fix-tests`, with
-  which you can allow that, is not ready yet.
+- It never changes existing tests. If one is in the way, FixCrew stops and shows it. If you agree, write
+  just `/fix-tests`, or `/fix-tests <request>` from the start.
 - If the request is not clear, FixCrew asks instead of guessing. Questions do not count as one of the 10
   fixes a day; they have their own limit of 50.
 - It writes nothing if the pull request comes from a fork, has conflicts or failing tests, or got another
-  commit in the meantime.
+  commit in the meantime. With `/fix-tests` failing tests are allowed.
 - `require_plan_approval` does not hold it up, because the request is already the instruction of a person.
+
+`/fix-tests` allows changes to the tests that are in the way, only for this one run:
+
+- The code changes first. Then only the tests in the way are adapted. Code, not a model, checks that no
+  other test in the file is different. A test that the change broke by mistake stays as it is.
+- The code and the tests are two commits that arrive together. The comment shows each changed test before
+  and after, and each deleted one with the reason.
+- If tests fail already, it repairs those that your request is about, in the code or in the test, whichever
+  is wrong. It asks if that is unclear, and only lists the others.
+- Tests that are made while they run, for example in a loop, have to be changed by hand.
 
 If an issue already has an open pull request from FixCrew, the label `ai-fix` does not start a second one.
 

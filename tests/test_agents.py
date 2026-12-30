@@ -297,7 +297,13 @@ def test_a_vague_request_can_only_lead_to_a_question(crew):
 
 def in_the_way(path="tests/test_shop.py", **changes):
     ref = {"path": path, "start_line": 11, "end_line": 11}
-    data = {"reason": "r", "in_the_way": True, "notes": "It expects 4500", "evidence": [ref]}
+    data = {
+        "reason": "r",
+        "in_the_way": True,
+        "notes": "It expects 4500",
+        "evidence": [ref],
+        "tests": [OLD],
+    }
     return "submit", data | changes
 
 
@@ -330,3 +336,94 @@ def test_a_broken_test_can_be_a_mistake_of_the_change(crew):
 def test_unknown_test_files_are_not_judged(crew):
     agents, model = crew()
     assert judge(agents, "gone.py::test_x") is None and not model.requests
+
+
+ALLOWED = Issue(
+    number=3, title="t", body="b", request="make shipping cost 6.00", may_change_tests=True,
+    failing_tests=[OLD], failing_details="assert 4500 == 4400",
+)  # fmt: skip
+
+
+def adapted(old="== 4_500", new="== 4_600", path="tests/test_shop.py", **changes):
+    change = {"path": path, "old": old, "new": new}
+    return "submit", {"reasoning": "4000 + 600", "changes": [change]} | changes
+
+
+def adapt(agents, *names, complaint=""):
+    return agents.change_tests(ALLOWED, FOUND, [], list(names) or [OLD], "r", complaint).value
+
+
+def test_a_test_is_adapted(crew):
+    agents, model = crew(adapted())
+    changed = adapt(agents, complaint="it still fails")
+    (edit,) = changed.edits
+    assert "== 4_600" in edit.new_text and changed.deleted == {}
+    prompt = model.requests[-1][1][1]["content"]
+    assert OLD in prompt and "it still fails" in prompt and "== 4_500" in prompt
+
+
+@pytest.mark.parametrize(
+    ("bad", "problem"),
+    [
+        (adapted("> 10_000", ">= 10_000", "shop/cart.py"), "Only these files may change"),
+        (adapted("def test_failed_order", "def test_order"), "added or renamed"),
+        (adapted("    assert cart.getSum() == 4_500", "    cart.getSum()"), "check anything"),
+        (adapted(changes=[]), "Change or delete"),
+        (adapted(changes=[], deleted=[{"name": "x", "reason": "r"}]), "from the list"),
+    ],
+)
+def test_a_wrong_change_of_a_test_must_be_corrected(crew, bad, problem):
+    agents, model = crew(bad, adapted())
+    assert adapt(agents).edits
+    assert problem in model.requests[-1][1][-1]["content"]
+
+
+def test_the_program_deletes_a_test_itself(crew):
+    agents, _ = crew(adapted(changes=[], deleted=[{"name": OLD, "reason": "no shipping"}]))
+    changed = adapt(agents)
+    assert changed.deleted == {OLD: "no shipping"}
+    assert "test_sum_with_shipping" not in changed.edits[0].new_text
+    assert "test_failed_order" in changed.edits[0].new_text
+
+
+def test_the_judge_must_name_tests_that_are_broken(crew):
+    agents, model = crew(in_the_way(tests=[]), in_the_way(tests=["x"]), in_the_way())
+    assert judge(agents, OLD).tests == [OLD] and len(model.requests) == 3
+
+
+def outdated(**changes):
+    failing = [{"name": OLD, "cause": "test"}]
+    data = {
+        "decision": "only_tests",
+        "proof_test_path": "",
+        "proof_test_code": "",
+        "failing_tests": failing,
+    }
+    return findings(**data | changes)
+
+
+def test_the_cause_of_failing_tests_is_found(crew):
+    wrong = [
+        outdated(failing_tests=[]),
+        outdated(failing_tests=[{"name": OLD, "cause": "code"}]),
+        outdated(failing_tests=[{"name": "x", "cause": "test"}]),
+        outdated(decision="tests_must_change"),
+    ]
+    agents, model = crew(CLEAR, READ, *wrong, outdated())
+    found = agents.investigate(ALLOWED).value
+    assert (found.decision, found.outdated, found.must_pass) == ("only_tests", [OLD], [])
+    everything = str(model.requests)
+    assert "assert 4500 == 4400" in everything and "not in the list: x" in everything
+    assert "only_tests needs" in everything
+
+
+def test_the_critic_checks_changed_tests(crew):
+    from fixcrew.agents import CHECK_CHANGED_TESTS
+
+    for issue, wanted in ((ALLOWED, True), (REQUEST, False)):
+        agents, model = crew(("submit", {"passed": True, "details": "fine"}))
+        try:
+            agents.review(issue, FOUND, [], CheckResult(passed=True, details="ok"))
+        except Exception:  # The answer may be refused. Only the question matters here.
+            pass
+        assert (CHECK_CHANGED_TESTS in str(model.requests[0][1][0]["content"])) == wanted
