@@ -227,7 +227,7 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 |---|---|---|---|
 | K-129 | Yeni test geçti, eski test bozuldu | Dedektif nedenine bakar. Eski test isteğin değiştirdiği davranışı bekliyorsa tekrar denenmez, hemen sorulur. Kodcu'nun hatasıysa yeniden denenir. Yalnızca `/fix`. | Engel olan test için 3 deneme boşa gidiyordu. Hata Kodcu'daysa kullanıcıya doğru bir testi değiştirmesi söylenmesin. |
 
-## `/fix-tests` (K-130 ile K-135 arası 2026-12-30'da Esma'nın seçimiyle kararlaştırıldı; K-136 ve K-137 kodlanırken eklendi, onay bekliyor)
+## `/fix-tests` (K-130 ile K-135 arası 2026-12-30'da Esma'nın seçimiyle kararlaştırıldı; K-136 ve K-137 kodlanırken eklendi ve aynı gün onaylandı)
 
 | No | Konu | Karar | Neden |
 |---|---|---|---|
