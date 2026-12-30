@@ -346,9 +346,13 @@ def _html_chunks(path: str, lines: list[str], root: Node) -> list[Chunk]:
     return chunks
 
 
-def has_syntax_error(path: str, text: str) -> bool:
+def syntax_tree(path: str, text: str) -> Node:
     suffix = PurePosixPath(path).suffix.lower()
-    return Parser(_language(suffix)).parse(text.encode("utf-8")).root_node.has_error
+    return Parser(_language(suffix)).parse(text.encode("utf-8")).root_node
+
+
+def has_syntax_error(path: str, text: str) -> bool:
+    return syntax_tree(path, text).has_error
 
 
 def parse_file(path: str, text: str) -> ParsedFile:
@@ -359,7 +363,7 @@ def parse_file(path: str, text: str) -> ParsedFile:
     if suffix not in GRAMMARS:
         return ParsedFile(chunks=list(_windows(path, lines, 1, len(lines), "")))
 
-    root = Parser(_language(suffix)).parse(text.encode("utf-8")).root_node
+    root = syntax_tree(path, text)
     symbols = [symbol for symbol, _ in _collect_symbols(path, root)]
     facts: list[Fact] = []
     for node in _walk(root):

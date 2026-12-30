@@ -1,9 +1,11 @@
 """What the workflow needs from the outside world. It knows no provider or tool by name."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 from fixcrew.models import (
+    ChangedTests,
     CheckResult,
     CoderMemory,
     Comparison,
@@ -50,6 +52,19 @@ class Agents(Protocol):
         """Say if a test that the change broke has to change too, or None if the change is wrong."""
         ...
 
+    def change_tests(
+        self,
+        issue: Issue,
+        investigation: Investigation,
+        edits: list[FileEdit],
+        tests: list[str],
+        result: str,
+        complaint: str,
+    ) -> Reply[ChangedTests]:
+        """Adapt these existing tests, and no others, to the change. `complaint` says what was wrong
+        with the last try."""
+        ...
+
     def plan(
         self, issue: Issue, investigation: Investigation, memory: CoderMemory
     ) -> Reply[Plan]: ...
@@ -76,12 +91,27 @@ class Sandbox(Protocol):
         """The repo's own tests that fail before any change."""
         ...
 
+    def failing_details(self) -> str:
+        """What the test run before any change printed."""
+        ...
+
     def confirm_bug(self, proof_test: FileEdit) -> CheckResult:
         """Pass if the proof test really fails on the unchanged code."""
         ...
 
-    def run_tests(self, proof_test: FileEdit | None, edits: list[FileEdit]) -> CheckResult:
-        """Pass if the proof test passes and no test that used to pass is broken."""
+    def run_tests(
+        self,
+        proof_test: FileEdit | None,
+        edits: list[FileEdit],
+        *,
+        must_pass: Sequence[str] = (),
+        deleted: Sequence[str] = (),
+    ) -> CheckResult:
+        """Pass if the proof test passes and no test that used to pass is broken.
+
+        `must_pass` are tests that have to pass whatever they did before. `deleted` ones must be
+        gone.
+        """
         ...
 
     def compare(self, test: FileEdit, edits: list[FileEdit]) -> Comparison:

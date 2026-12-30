@@ -237,3 +237,26 @@ def test_report_parsing():
 def test_broken_reports_are_refused(xml):
     with pytest.raises(ValueError):
         parse_report(xml)
+
+
+@pytest.mark.docker
+def test_named_tests_must_pass_or_be_gone(docker, tmp_path):
+    (tmp_path / "test_a.py").write_text(
+        "import pytest\n\n\n@pytest.mark.parametrize('n', [1, 2])\ndef test_x(n):\n"
+        "    assert n == 1\n\n\ndef test_y():\n    assert 1\n"
+    )
+
+    def changed(text):
+        return [FileEdit(path="test_a.py", new_text=text)]
+
+    with DockerSandbox(tmp_path) as box:
+        x, y = "test_a.py::test_a::test_x[1]", "test_a.py::test_a::test_y"
+        assert set(box.baseline()) == {x, "test_a.py::test_a::test_x[2]", y}
+        assert "assert 2 == 1" in box.failing_details()
+        good = "def test_x():\n    assert 1\n\n\ndef test_y():\n    assert 1\n"
+        assert box.run_tests(None, changed(good), must_pass=[x]).passed
+        assert "should be deleted" in box.run_tests(None, changed(good), deleted=[y]).details
+        assert box.run_tests(None, changed(good[:28]), must_pass=[x], deleted=[y]).passed
+        assert box.run_tests(None, changed(good[:28]), must_pass=[x]).broken == [y]
+        skipped = "import pytest\n\n\n@pytest.mark.skip\n" + good
+        assert "must pass" in box.run_tests(None, changed(skipped), must_pass=[x]).details

@@ -4,6 +4,7 @@ There is no code here that merges or approves anything.
 """
 
 import base64
+import difflib
 import json
 import os
 import re
@@ -29,7 +30,7 @@ from fixcrew.language import Texts, is_turkish
 from fixcrew.live import LiveComment
 from fixcrew.llm import ModelClient, load_keys
 from fixcrew.loop import Tool
-from fixcrew.models import FileEdit, Investigation, Issue, Plan
+from fixcrew.models import ChangedTests, FileEdit, Investigation, Issue, Plan
 from fixcrew.ports import ServiceError
 from fixcrew.pulls import (
     GitError,
@@ -47,6 +48,7 @@ from fixcrew.reader import RepoReader
 from fixcrew.review import review_changes
 from fixcrew.runners import choose_runner
 from fixcrew.sandbox import DockerSandbox
+from fixcrew.testedits import locate
 from fixcrew.unfinished import close_unfinished, working_mark
 
 FIX_LABEL = "ai-fix"
@@ -56,6 +58,7 @@ BOT = "github-actions[bot]"
 MARK = re.compile(
     r"<!-- fixcrew:(fix|ask|review|question) user=([\w\[\]-]+)(?: question=(\d+))? -->"
 )
+SAVED_REQUEST = re.compile(r"<!-- fixcrew:request ([\w+/=]*) -->")
 SAVED_PLAN = re.compile(r"<!-- fixcrew:plan ([\w+/=]+) -->")
 MAX_COMMENT = 60_000
 # More new pieces than this would use up the quota that the question itself needs.
@@ -131,9 +134,17 @@ class GitHub:
         except GitHubError:
             pass  # Somebody was faster.
 
-    def commit(self, repo: Path, edits: list[FileEdit], message: str) -> str:
-        """Commit through the API, so nothing in the repo (such as a hook) can run here."""
-        parent = _git(repo, "rev-parse", "HEAD")
+    def commit(
+        self, repo: Path, edits: list[FileEdit], message: str, *, after: str | None = None
+    ) -> str:
+        """Commit through the API, so nothing in the repo (such as a hook) can run here.
+
+        `after` is a commit made here before. Without it, the new one follows the code in `repo`.
+        """
+        if after:
+            parent, base = after, self.call("GET", f"/git/commits/{after}")["tree"]["sha"]
+        else:
+            parent, base = (_git(repo, "rev-parse", name) for name in ("HEAD", "HEAD^{tree}"))
         entries = []
         for edit in edits:
             listed = _git(repo, "ls-files", "-s", "--", edit.path)
@@ -147,26 +158,31 @@ class GitHub:
         tree = self.call(
             "POST",
             "/git/trees",
-            json={"base_tree": _git(repo, "rev-parse", "HEAD^{tree}"), "tree": entries},
+            json={"base_tree": base, "tree": entries},
         )["sha"]
         data = {"message": message, "tree": tree, "parents": [parent]}
         return self.call("POST", "/git/commits", json=data)["sha"]
 
-    def add_commit(self, repo: Path, pull: Pull, edits: list[FileEdit], message: str) -> str:
-        """Add one commit to the branch of a pull request, or raise Moved and change nothing."""
+    def add_commits(
+        self, repo: Path, pull: Pull, steps: list[tuple[list[FileEdit], str]]
+    ) -> list[str]:
+        """Add all these commits to the branch of a pull request, or raise Moved and add none."""
         now = load_pull(self, pull.number, tries=1)
         if not now.is_open or now.head != pull.head:
             raise Moved
-        commit = self.commit(repo, edits, message)
+        commits: list[str] = []
+        for edits, message in steps:
+            after = commits[-1] if commits else None
+            commits.append(self.commit(repo, edits, message, after=after))
         try:
             # Without force, GitHub refuses it if somebody was faster.
-            data = {"sha": commit, "force": False}
+            data = {"sha": commits[-1], "force": False}
             self.call("PATCH", branch_path(pull.branch), json=data)
         except GitHubError as error:
             if load_pull(self, pull.number, tries=1).head != pull.head:
                 raise Moved from error
             raise
-        return commit
+        return commits
 
     def open_pull_request(
         self, repo: Path, issue: Issue, edits: list[FileEdit], body: str, *, draft: bool, base: str
@@ -315,6 +331,45 @@ def save_plan(state: CrewState) -> str:
     return f"<!-- fixcrew:plan {packed} -->"
 
 
+def save_request(request: str) -> str:
+    """Hidden in the comment, so that `/fix-tests` alone can go on with it.
+
+    An empty request means that the last one is done.
+    """
+    return f"<!-- fixcrew:request {base64.b64encode(request.encode()).decode()} -->"
+
+
+def load_request(comments: list[dict[str, Any]]) -> str:
+    """The last request that a test stopped. Only the bot's own comments count."""
+    for comment in reversed(comments):
+        found = SAVED_REQUEST.search(comment["body"] or "")
+        if found and comment["user"]["login"] == BOT:
+            return base64.b64decode(found[1]).decode("utf-8", "replace")
+    return ""
+
+
+def changed_tests_text(t: Texts, repo: Path, changed: ChangedTests) -> str:
+    """Every changed test before and after, and the deleted ones with the reason."""
+    parts = []
+    diffs = []
+    for edit in changed.edits:
+        before = (repo / edit.path).read_bytes().decode("utf-8").splitlines()
+        after = (edit.new_text or "").splitlines()
+        if edit.new_text is not None:
+            lines = list(difflib.unified_diff(before, after, n=3, lineterm=""))[2:]
+            text = "\n".join(lines).replace("```", "'''")
+            text = text if len(text) <= 6000 else f"{text[:6000]}\n…"
+            diffs.append(f"`{edit.path}`\n```diff\n{text}\n```")
+    if diffs:
+        title = t("Değişen testler", "Changed tests")
+        parts.append(f"### {title}\n{safe(changed.reasoning)}\n\n" + "\n\n".join(diffs))
+    if changed.deleted:
+        title = t("Silinen testler", "Deleted tests")
+        listed = _list([f"`{name}`: {reason}" for name, reason in changed.deleted.items()])
+        parts.append(f"### {title}\n{listed}")
+    return "\n\n".join(parts)
+
+
 def load_plan(comments: list[dict[str, Any]]) -> ApprovedPlan | None:
     """The newest plan written by the bot. A plan in anybody else's comment does not count."""
     for comment in reversed(comments):
@@ -420,23 +475,30 @@ class TestsFail(Exception):
         self.names = names
 
 
-def _word_to_the_person(t: Texts, decision: str) -> tuple[str, str]:
+def _word_to_the_person(t: Texts, decision: str, command: str = "/fix") -> tuple[str, str]:
     """The title and the next step, if a request ended without a change."""
     nothing = t("Hiçbir şey değiştirmedim.", "I did not change anything.")
     once_more = t(
-        "Cevabını isteğinle birlikte yaz: `/fix <isteğin>`",
-        "Write your answer together with your request: `/fix <your request>`",
+        f"Cevabını isteğinle birlikte yaz: `{command} <isteğin>`",
+        f"Write your answer together with your request: `{command} <your request>`",
     )
     smaller = t(
-        "Daha küçük bir istekle yeniden yazabilirsin: `/fix <isteğin>`",
-        "You can ask for a smaller change: `/fix <your request>`",
+        f"Daha küçük bir istekle yeniden yazabilirsin: `{command} <isteğin>`",
+        f"You can ask for a smaller change: `{command} <your request>`",
     )
     tests = t(
-        "`/fix` mevcut testleri değiştirmez. Test değişikliğine senin izin vermen için "
-        "`/fix-tests` hazırlanıyor. Şimdilik bu değişikliği testle birlikte elle yapman gerekir.",
-        "`/fix` does not change existing tests. `/fix-tests`, with which you can allow it, is "
-        "being prepared. For now, this change has to be made by hand together with the test.",
+        "`/fix` mevcut testleri değiştirmez. İzin veriyorsan yalnızca `/fix-tests` yaz: aynı "
+        "isteği yaparım ve engel olan testleri de uyarlarım.",
+        "`/fix` does not change existing tests. If you allow it, write just `/fix-tests`: I will "
+        "do the same request and adapt the tests that are in the way.",
     )
+    if command == "/fix-tests":
+        tests = t(
+            "Bu testler çalışırken üretildiği için hangi satırların onlara ait olduğunu güvenle "
+            "bulamıyorum. Bu testleri elle değiştirmen gerekir.",
+            "These tests are made while they run, so I cannot safely tell which lines belong to "
+            "them. They have to be changed by hand.",
+        )
     title, how = {
         "tests_must_change": (
             t("Mevcut bir testin de değişmesi gerekiyor", "An existing test has to change too"),
@@ -647,7 +709,11 @@ class ActionRun:
                 tests = pool.submit(sandbox.failing_tests) if issue.request else None
                 index = self._open_index(repo)  # Meanwhile, Docker installs and runs the tests.
                 if tests and (failing := tests.result()):
-                    raise TestsFail(failing)
+                    if not issue.may_change_tests:
+                        raise TestsFail(failing)
+                    details = sandbox.failing_details()
+                    known = {"failing_tests": failing, "failing_details": details}
+                    issue = issue.model_copy(update=known)
             agents = self.make_agents(
                 index, self._client, settings, runner=runner,
                 on_use=live.on_use,
@@ -681,7 +747,7 @@ class ActionRun:
             text = t("Bugünkü düzeltme sınırı doldu.", "The limit of fixes for today is reached.")
             self.github.edit_comment(status, f"**FixCrew**: {text}")
             return "Stopped: daily limit"
-        questions = self._rank_today(status, "question") if again == "/fix" else 0
+        questions = self._rank_today(status, "question") if again in ("/fix", "/fix-tests") else 0
         if questions >= settings.max_fix_questions_per_day:
             text = t(
                 "Bugün `/fix` için sorulabilecek soruların sınırı doldu. Yarın yeniden dene.",
@@ -706,7 +772,18 @@ class ActionRun:
         return line
 
     def _change(self, user: str, request: str, tests_too: bool, settings: Settings) -> str:
-        """`/fix <request>`: add one tested commit to the branch of this pull request."""
+        """`/fix <request>`: add a tested change to the branch of this pull request.
+
+        `tests_too` means `/fix-tests`: tests that are in the way may change as well. Without a
+        request it goes on with the last one that such a test has stopped.
+        """
+        command, remembered, unread = ("/fix-tests" if tests_too else "/fix"), False, ""
+        if tests_too and not request and "pull_request" in self.item:
+            try:
+                request = load_request(self.github.pages(f"/issues/{self.issue_number}/comments"))
+            except (GitHubError, httpx.HTTPError) as error:
+                unread = safe(str(error))
+            remembered = bool(request)
         t = Texts(is_turkish(f"{request} {self.item['title']} {self.item['body'] or ''}"))
         default = self.event["repository"]["default_branch"]
         pull = None
@@ -717,10 +794,14 @@ class ActionRun:
                 "`/fix` only works in a pull request. To let me fix this issue, add the label "
                 "`ai-fix`.",
             )
-        elif tests_too:
+        elif unread:
+            problem = t("Yorumlar okunamadı: ", "The comments could not be read: ") + unread
+        elif tests_too and not request:
             problem = t(
-                "`/fix-tests` henüz hazır değil. `/fix` ise mevcut testleri değiştirmez.",
-                "`/fix-tests` is not ready yet. `/fix` does not change existing tests.",
+                "Bu PR'da bir testin durdurduğu bir istek bulamadım. İsteğini aynı yoruma yaz, "
+                "örneğin: `/fix-tests kargo ücreti 6,00 olsun`",
+                "I found no request in this pull request that a test has stopped. Write it in the "
+                "same comment, for example: `/fix-tests make shipping cost 6.00`",
             )
         elif not request:
             problem = t(
@@ -742,30 +823,37 @@ class ActionRun:
         asked = self.event["comment"]["id"]
 
         def work(live: LiveComment) -> tuple[str, str]:
-            issue = as_issue(self.github, pull, request, asked)
+            issue = as_issue(self.github, pull, request, asked, may_change_tests=tests_too)
             with code_of(self.repo, self.github.repo, pull.head, self.github.token) as repo:
                 try:
                     state, fallbacks = self._run_crew(issue, repo, settings, live)
                 except TestsFail as error:
-                    return self._tests_fail(t, user, error.names), "Stopped: failing tests"
+                    return self._tests_fail(t, user, request, error.names), "Stopped: failing tests"
                 body = self._finish_change(t, repo, pull, request, state, fallbacks)
             kind = "question" if state["outcome"] == "question" else "fix"
             line = f"{state['outcome']}: {state['reason']}"
+            if remembered:
+                title = t("İstek", "Request")
+                body = f"**{title}:** {safe(' '.join(request.split())[:500])}\n\n{body}"
             return f"<!-- fixcrew:{kind} user={user} -->\n{body}", line
 
-        return self._with_live_comment(t, user, "/fix", settings, work)
+        return self._with_live_comment(t, user, command, settings, work)
 
     @staticmethod
-    def _tests_fail(t: Texts, user: str, names: list[str]) -> str:
+    def _tests_fail(t: Texts, user: str, request: str, names: list[str]) -> str:
         title = t("Değişiklik yapılmadı", "Nothing was changed")
         text = t(
             "Bu PR'da şu testler zaten geçmiyor. Bu durumda yeni değişikliğin bir şeyi bozup "
-            "bozmadığı güvenle anlaşılamaz. Önce bunları düzelt, sonra `/fix` isteğini tekrar yaz.",
+            "bozmadığı güvenle anlaşılamaz. Bunları düzeltip `/fix` isteğini tekrar yazabilirsin. "
+            "Ya da yalnızca `/fix-tests` yaz: isteğinle ilgili olanları ben düzeltirim, "
+            "diğerlerini listelerim.",
             "These tests of the pull request fail already, so nobody could tell whether a new "
-            "change breaks something. Fix them first, then write your `/fix` once more.",
+            "change breaks something. Fix them and write your `/fix` once more. Or write just "
+            "`/fix-tests`: I will repair those that your request is about and list the others.",
         )
         listed = _list([f"`{name}`" for name in names[:20]])
-        return f"<!-- fixcrew:question user={user} -->\n### {title}\n{text}\n\n{listed}"
+        mark = f"<!-- fixcrew:question user={user} -->\n{save_request(request)}"
+        return f"{mark}\n### {title}\n{text}\n\n{listed}"
 
     def _finish_change(
         self,
@@ -782,48 +870,74 @@ class ActionRun:
         found = state.get("investigation")
         if state["outcome"] == "question":
             assert found is not None
-            title, how = _word_to_the_person(t, found.decision)
+            command = "/fix-tests" if state["issue"].may_change_tests else "/fix"
+            title, how = _word_to_the_person(t, found.decision, command)
             places = " ".join(
                 link(f"[{ref.path}:{ref.start_line}-{ref.end_line}]") for ref in found.places
             )
-            parts = [f"### {title}\n{link(safe(found.notes))}", places, how]
+            stopped = found.decision == "tests_must_change" and command == "/fix"
+            saved = save_request(request) if stopped else ""
+            parts = [saved, f"### {title}\n{link(safe(found.notes))}", places, how]
             return "\n\n".join(part for part in parts if part)
         text = explain(t, state, fallbacks, link, request=True)
         if state["outcome"] != "pull_request":
             title = t("Değişiklik yapılmadı", "Nothing was changed")
             hint = ""
-            if (tests := state.get("tests")) and tests.broken:
+            allowed = state["issue"].may_change_tests
+            if (tests := state.get("tests")) and tests.broken and not allowed:
                 hint = t(
                     "Aşağıdaki testler değişiklikten sonra geçmedi. Bu testler eski davranışı "
-                    "bekliyor olabilir. `/fix` mevcut testleri değiştirmez.",
+                    "bekliyor olabilir. `/fix` mevcut testleri değiştirmez. İzin veriyorsan "
+                    "`/fix-tests` yaz.",
                     "The tests below did not pass after the change. They may expect the old "
-                    "behaviour. `/fix` does not change existing tests.",
+                    "behaviour. `/fix` does not change existing tests. To allow it, write "
+                    "`/fix-tests`.",
                 )
                 hint += "\n\n" + _list([f"`{name}`" for name in tests.broken[:20]]) + "\n\n"
+                hint += f"{save_request(request)}\n"
             return f"### {title}\n{safe(state['reason'])}\n\n{hint}{text}"
         assert found is not None
         proof = found.proof_test
+        changed = state.get("changed_tests")
         edits = [*state["patch"].edits, *([proof] if proof else [])]
         subject = found.diagnosis.title if found.diagnosis else request
+        message = f"[fixcrew] {' '.join(subject.split())[:80]}"
+        steps = [(edits, message)] if edits else []
+        if changed:
+            steps.append((changed.edits, f"{message} (tests)"))
         try:
-            commit = self.github.add_commit(
-                repo, pull, edits, f"[fixcrew] {' '.join(subject.split())[:80]}"
-            )
+            commits = self.github.add_commits(repo, pull, steps)
         except Moved:
             title = t("Değişiklik eklenmedi", "The change was not added")
             why = t(
                 "Ben çalışırken bu PR'a yeni bir commit eklendi ya da PR kapatıldı. Kimsenin işi "
-                "kaybolmasın diye hiçbir şey yazmadım. İsteğin hâlâ geçerliyse `/fix` ile tekrar "
-                "yaz.",
+                "kaybolmasın diye hiçbir şey yazmadım. İsteğin hâlâ geçerliyse tekrar yaz.",
                 "While I worked, this pull request got a new commit or was closed. I wrote "
                 "nothing, so that no work is lost. If you still want the change, write your "
-                "`/fix` once more.",
+                "request once more.",
             )
             return f"### {title}\n{why}"
         title = t("Değişiklik eklendi", "The change was added")
-        only = t("Yalnızca bu değişikliği gör", "See only this change")
-        page = f"https://github.com/{self.github.repo}/pull/{pull.number}/commits/{commit}"
-        return f"### {title}\n[{only}]({page})\n\n{self._notes(t, repo, pull)}{text}"
+        names = [t("Yalnızca bu değişikliği gör", "See only this change")]
+        if len(commits) == 2:
+            names = [t("Kod değişikliği", "The code"), t("Test değişikliği", "The tests")]
+        page = f"https://github.com/{self.github.repo}/pull/{pull.number}/commits"
+        links = " · ".join(
+            f"[{name}]({page}/{commit})" for name, commit in zip(names, commits, strict=True)
+        )
+        tests_text = f"{changed_tests_text(t, repo, changed)}\n\n" if changed else ""
+        done = {locate(name) for name in (*found.must_pass, *found.outdated)}
+        others = [name for name in state["issue"].failing_tests if locate(name) not in done]
+        if others:
+            note = t(
+                "Bu testler zaten geçmiyordu. İsteğinle ilgili olmadıkları için dokunmadım",
+                "These tests failed before. Your request is not about them, so I left them alone",
+            )
+            listed = _list([f"`{name}`" for name in others[:20]])
+            tests_text += f"**{note}:**\n{listed}\n\n"
+        done_mark = f"{save_request('')}\n" if state["issue"].may_change_tests else ""
+        notes = self._notes(t, repo, pull)
+        return f"{done_mark}### {title}\n{links}\n\n{notes}{tests_text}{text}"
 
     def _notes(self, t: Texts, repo: Path, pull: Pull) -> str:
         """What a person should know before merging."""

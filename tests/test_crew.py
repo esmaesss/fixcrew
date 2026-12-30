@@ -8,6 +8,7 @@ from fixcrew.config import Settings
 from fixcrew.crew import ApprovedPlan, run_crew
 from fixcrew.demo import BUGGY_CODE, DEMO_ISSUE, DemoAgents, create_demo_repo
 from fixcrew.models import (
+    ChangedTests,
     CheckResult,
     CodeRef,
     Comparison,
@@ -71,7 +72,7 @@ class FakeCrew(DemoAgents):
         self._call("confirm")
         return self.proof
 
-    def run_tests(self, proof_test, edits):
+    def run_tests(self, proof_test, edits, **options):
         self._call("tester")
         return self._next(self.tests)
 
@@ -448,3 +449,156 @@ def test_other_failures_are_not_judged(tmp_path, tests, decision, allowed):
     crew = Judging(tests=tests, decision=decision)
     run_crew(REQUEST, repo, crew, crew, Settings(), may_edit_tests=allowed)
     assert "judge" not in crew.calls and crew.calls.count("coder") == 2
+
+
+ALLOWED = REQUEST.model_copy(update={"may_change_tests": True})
+OLD_NAMES = [f"tests/test_old.py::tests.test_old::{name}" for name in ("test_sum", "test_other")]
+OLD_FILE = "def test_sum():\n    assert 1 == 1\n\n\ndef test_other():\n    assert 2 == 2\n"
+NEW_FILE = OLD_FILE.replace("1 == 1", "3 == 3")
+
+
+class Adapting(Judging):
+    """Adapts old tests. Each entry of `changes` is the new text of the file, or a ChangedTests."""
+
+    def __init__(self, *answers, changes=(), **options):
+        super().__init__(*answers, **options)
+        self.changes, self.wanted, self.complaints, self.ran = list(changes), [], [], []
+
+    def change_tests(self, issue, investigation, edits, tests, result, complaint):
+        self._call("adapt")
+        self.wanted.append(tests)
+        self.complaints.append(complaint)
+        change = self._next(self.changes)
+        if isinstance(change, str):
+            edit = FileEdit(path="tests/test_old.py", new_text=change)
+            change = ChangedTests(edits=[edit], reasoning="r")
+        return Reply(change, 3)
+
+    def run_tests(self, proof_test, edits, **options):
+        self.ran.append(([edit.path for edit in edits], options))
+        return super().run_tests(proof_test, edits, **options)
+
+
+def broken(*names):
+    return CheckResult(passed=False, details="broken", broken=list(names))
+
+
+def in_way(*names):
+    return CONFLICT.model_copy(update={"tests": list(names)})
+
+
+@pytest.fixture
+def old(tmp_path):
+    repo = create_demo_repo(tmp_path)
+    (repo / "tests").mkdir(exist_ok=True)
+    (repo / "tests/test_old.py").write_text(OLD_FILE)
+    return repo
+
+
+def go(repo, crew, issue=ALLOWED, **settings):
+    return run_crew(issue, repo, crew, crew, Settings(**settings))
+
+
+def test_a_test_in_the_way_is_adapted(old):
+    crew = Adapting(
+        in_way(OLD_NAMES[0]), changes=[NEW_FILE], tests=[broken(OLD_NAMES[0]), OK],
+        decision="change_behaviour",
+    )  # fmt: skip
+    state = go(old, crew)
+    assert state["outcome"] == "pull_request" and crew.wanted == [[OLD_NAMES[0]]]
+    assert crew.ran[-1] == (
+        ["src/stats.py", "tests/test_old.py"], {"must_pass": [OLD_NAMES[0]], "deleted": []},
+    )  # fmt: skip
+    assert [edit.path for edit in state["patch"].edits] == ["src/stats.py"]
+    assert [edit.path for edit in crew.reviewed[0][2]] == ["src/stats.py", "tests/test_old.py"]
+    assert (old / "tests/test_old.py").read_text() == OLD_FILE
+
+
+def test_a_test_that_the_coder_broke_by_mistake_is_not_adapted(old):
+    crew = Adapting(
+        in_way(OLD_NAMES[0]), in_way(OLD_NAMES[0]), changes=[NEW_FILE],
+        tests=[broken(*OLD_NAMES), broken(OLD_NAMES[0]), OK], decision="change_behaviour",
+    )  # fmt: skip
+    state = go(old, crew)
+    assert state["outcome"] == "pull_request" and crew.calls.count("coder") == 2
+    assert crew.wanted == [[OLD_NAMES[0]]]
+    assert "ignore them" in crew.memories[1].last.details
+
+
+@pytest.mark.parametrize(
+    ("bad", "complaint"),
+    [
+        (OLD_FILE.replace("2 == 2", "3 == 3"), "nothing else in the file"),
+        (OLD_FILE.replace("assert 1 == 1", "pass"), "does not check anything"),
+        (
+            ChangedTests(
+                edits=[FileEdit(path="tests/test_more.py", new_text="x = 1\n")], reasoning="r"
+            ),
+            "may not be changed now",
+        ),
+        (
+            ChangedTests(edits=[FileEdit(path="src/stats.py", new_text="x = 1\n")], reasoning="r"),
+            "may not be changed now",
+        ),
+    ],
+)
+def test_code_refuses_other_changes_whatever_the_model_says(old, bad, complaint):
+    crew = Adapting(
+        in_way(OLD_NAMES[0]), changes=[bad, NEW_FILE], tests=[broken(OLD_NAMES[0]), OK],
+        decision="change_behaviour",
+    )  # fmt: skip
+    assert go(old, crew)["outcome"] == "pull_request"
+    assert complaint in crew.complaints[1] and len(crew.ran) == 2
+
+
+def test_tests_that_cannot_be_adapted_end_without_a_change(old):
+    crew = Adapting(
+        *[in_way(OLD_NAMES[0])] * 3, changes=["nonsense ("], tests=[broken(OLD_NAMES[0])],
+        decision="change_behaviour",
+    )  # fmt: skip
+    state = go(old, crew)
+    assert state["outcome"] == "report" and state["changed_tests"] is None
+    assert "could not be adapted" in state["failures"][-1].details
+
+
+def test_a_renamed_function_also_adapts_its_tests(old):
+    crew = Adapting(
+        in_way(OLD_NAMES[0]), changes=[NEW_FILE], tests=[broken(OLD_NAMES[0]), OK],
+        decision="keep_behaviour", proof_test=None,
+    )  # fmt: skip
+    assert go(old, crew)["outcome"] == "pull_request"
+
+
+def test_only_outdated_tests_need_no_coder(old):
+    crew = Adapting(
+        changes=[NEW_FILE], tests=[OK], decision="only_tests", proof_test=None,
+        outdated=[OLD_NAMES[0]],
+    )  # fmt: skip
+    state = go(old, crew)
+    assert state["outcome"] == "pull_request" and state["patch"].edits == []
+    assert not {"planner", "coder", "judge"} & set(crew.calls) and "critic" in crew.calls
+    rejecting = Adapting(
+        changes=[NEW_FILE], tests=[OK], reviews=[FAILED], decision="only_tests", proof_test=None,
+        outdated=[OLD_NAMES[0]],
+    )  # fmt: skip
+    state = go(old, rejecting)
+    assert (state["outcome"], state["reason"]) == ("report", "The tests could not be corrected")
+
+
+def test_a_rejected_change_of_tests_is_explained_to_the_next_try(old):
+    crew = Adapting(
+        *[in_way(OLD_NAMES[0])] * 2, changes=[NEW_FILE],
+        tests=[broken(OLD_NAMES[0]), OK, broken(OLD_NAMES[0]), OK], reviews=[FAILED, OK],
+        decision="change_behaviour",
+    )  # fmt: skip
+    assert go(old, crew)["outcome"] == "pull_request"
+    assert crew.complaints == ["", FAILED.details]
+
+
+def test_the_limits_count_code_and_tests_together(old):
+    crew = Adapting(
+        *[in_way(OLD_NAMES[0])] * 3, changes=[NEW_FILE], tests=[broken(OLD_NAMES[0])],
+        decision="change_behaviour",
+    )  # fmt: skip
+    assert go(old, crew, max_files=2)["outcome"] == "report"
+    assert "the limit is 2" in crew.complaints[1]

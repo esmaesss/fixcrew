@@ -226,3 +226,16 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | No | Konu | Karar | Neden |
 |---|---|---|---|
 | K-129 | Yeni test geçti, eski test bozuldu | Dedektif nedenine bakar. Eski test isteğin değiştirdiği davranışı bekliyorsa tekrar denenmez, hemen sorulur. Kodcu'nun hatasıysa yeniden denenir. Yalnızca `/fix`. | Engel olan test için 3 deneme boşa gidiyordu. Hata Kodcu'daysa kullanıcıya doğru bir testi değiştirmesi söylenmesin. |
+
+## `/fix-tests` (K-130 ile K-135 arası 2026-12-30'da Esma'nın seçimiyle kararlaştırıldı; K-136 ve K-137 kodlanırken eklendi, onay bekliyor)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-130 | İzin | Yalnızca `/fix-tests` ile başlayan çalışmada ve yalnızca isteğe engel olan testler için geçerlidir. | İzni insan verir ve kapsamı dardır. |
+| K-131 | İstek yazılmazsa | Bu PR'da bir testin durdurduğu son istek yapılır. İstek FixCrew'un kendi yorumunda gizli saklanır; başkasının yazdığı sayılmaz. | Aynı isteği yeniden yazmak gerekmesin, ama hangi isteğin yapıldığı da görülsün. |
+| K-132 | Sınırı kim korur | Model değil kod: engel olan testlerin satırları ve import'lar dışında dosyada hiçbir şey değişemez. Dosyadaki bütün testler engelse yardımcı fonksiyonlar da değişebilir. | Modelin sözüne güvenilmez. |
+| K-133 | Commit | Kod ve testler iki commit, tek seferde gönderilir. | Ayrı incelenebilsin; testlerin bozuk olduğu ara durum PR'da görünmesin. |
+| K-134 | Yorum | Değişen testlerin eski ve yeni hali, silinenler ayrı listede nedeniyle. | Testin gevşetilip gevşetilmediğini insan da görebilsin. |
+| K-135 | Zaten geçmeyen testler | Nedenine bakılır; kod yanlışsa kod, test eskiyse test düzeltilir, belli değilse sorulur. İlgisizlere dokunulmaz. | Doğru bir test koda uydurulmasın. |
+| K-136 | Yeri bulunamayan testler | Döngüyle veya değişkenle adlandırılan testler değiştirilmez, kullanıcıya söylenir. | Neyin değiştiği kontrol edilemez. |
+| K-137 | Yalnızca test eskiyse | Planlayıcı ve kanıt testi atlanır, tek commit olur. | Değişecek kod yoktur. |

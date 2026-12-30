@@ -65,6 +65,10 @@ class Issue(BaseModel):
     request: str = ""
     changes: str = ""  # What the pull request has changed so far.
     comments: str = ""
+    # `/fix-tests`: a person allows changing existing tests that are in the way of the request.
+    may_change_tests: bool = False
+    failing_tests: list[str] = []  # They fail already, before any change.
+    failing_details: str = ""
 
 
 class FileEdit(BaseModel):
@@ -78,6 +82,7 @@ Decision = Literal[
     "fix_bug",
     "change_behaviour",
     "keep_behaviour",
+    "only_tests",
     "tests_must_change",
     "unclear",
     "too_big",
@@ -94,6 +99,9 @@ class Investigation(BaseModel):
     diagnosis: Diagnosis | None = None
     proof_test: FileEdit | None = None
     places: list[CodeRef] = []  # Lines that a question to the person is about.
+    # Tests that failed already and that the request is about.
+    must_pass: list[str] = []  # The test is right, so the code has to change.
+    outdated: list[str] = []  # The test itself is wrong.
 
     @model_validator(mode="after")
     def _check_proof(self) -> Self:
@@ -107,6 +115,7 @@ class Conflict(BaseModel):
 
     notes: Text  # For the person who asked.
     places: Annotated[list[CodeRef], Field(min_length=1)]
+    tests: list[str] = []  # Their names in the test results.
 
 
 class Plan(BaseModel):
@@ -118,6 +127,14 @@ class Plan(BaseModel):
 class Patch(BaseModel):
     edits: list[FileEdit]
     explanation: FixExplanation
+
+
+class ChangedTests(BaseModel):
+    """New versions of test files. `deleted` names each deleted test and says why."""
+
+    edits: list[FileEdit]
+    deleted: dict[str, str] = {}
+    reasoning: Text
 
 
 class CheckResult(BaseModel):
