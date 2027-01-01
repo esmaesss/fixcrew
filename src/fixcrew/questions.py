@@ -34,6 +34,7 @@ class Answer:
     request: str  # For the agents: the first request, the question and the answer.
     understood: str  # For the person, in one line.
     question: int
+    subject: str  # What should change, for the title of the commit.
 
 
 def save_question(text: str, choices: list[str], request: str, head: str) -> str:
@@ -109,7 +110,7 @@ def _chosen(question: Question, number: int, more: str) -> Answer:
         )
         lines.append(f"{added}: {more}")
         understood += f" ({t('ek', 'added')}: {more})"
-    return Answer("\n".join(lines), understood, question.comment)
+    return Answer("\n".join(lines), understood, question.comment, understood)
 
 
 def _outdated(question: Question, words: str) -> Answer:
@@ -129,7 +130,7 @@ def _outdated(question: Question, words: str) -> Answer:
     )
     first = " ".join(question.request.split())[:200]
     return Answer(
-        f"{question.request}\n\n{note}: {words}", f"{understood}: {first}", question.comment
+        f"{question.request}\n\n{note}: {words}", f"{understood}: {first}", question.comment, first
     )
 
 

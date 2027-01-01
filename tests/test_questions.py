@@ -49,6 +49,7 @@ def test_an_answer_carries_the_request_the_question_and_the_choice():
         assert part in found.request
     assert "Answer: 2. Show the number of products" in found.request
     assert found.understood == "Show the number of products (added: but only for users)"
+    assert found.subject == found.understood
 
 
 def test_the_language_follows_the_question():

@@ -664,9 +664,13 @@ class ModelAgents:
         diagnosis = proof = None
         evidence = [ref for ref in found.evidence if box.was_seen(ref)]
         scenarios = [item for item in found.trigger_scenarios if item]
+        title = found.title.strip()
+        if issue.request and title.lower() in ("", issue.title.strip().lower()):
+            # The title of the pull request says what it did before, not what changes now.
+            title = issue.subject or " ".join(issue.request.split())
         if found.why_it_is_a_bug and scenarios and evidence:
             diagnosis = Diagnosis(
-                title=found.title or issue.title,
+                title=title or issue.title,
                 why_it_is_a_bug=found.why_it_is_a_bug,
                 trigger_scenarios=scenarios,
                 evidence=evidence,

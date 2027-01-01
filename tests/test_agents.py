@@ -405,6 +405,21 @@ def outdated(**changes):
     return findings(**data | changes)
 
 
+@pytest.mark.parametrize(
+    ("title", "subject", "expected"),
+    [
+        ("Shipping costs 6.00", "", "Shipping costs 6.00"),
+        ("", "", "make shipping cost 6.00"),
+        ("  T ", "", "make shipping cost 6.00"),  # Only the title of the pull request again.
+        ("", "Shipping costs 6.00", "Shipping costs 6.00"),  # The choice behind `/fix 1`.
+    ],
+)
+def test_the_title_says_what_changes_now(crew, title, subject, expected):
+    agents, _ = crew(CLEAR, READ, findings(decision="change_behaviour", title=title))
+    issue = ALLOWED.model_copy(update={"subject": subject, "failing_tests": []})
+    assert agents.investigate(issue).value.diagnosis.title == expected
+
+
 def test_the_cause_of_failing_tests_is_found(crew):
     wrong = [
         outdated(failing_tests=[]),

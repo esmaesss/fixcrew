@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-144, FR-67 ile FR-115). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-146, FR-67 ile FR-117). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -214,6 +214,8 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-113** `/fix 1` veya `/fix 1 <ek>` seçeneği seçer. İlk istek, soru ve cevap birlikte kullanılır; sonuç yorumunun başında ne anlaşıldığı yazar. (K-139, K-140)
 - **FR-114** Sorudan sonra kod değiştiyse eski numaralar kullanılmaz, ilk isteğe yeniden bakılır. (K-141)
 - **FR-115** Birden çok soru cevapsızsa liste gösterilir ve `/fix A1` istenir. Bu liste ve geçersiz numara açıklaması günlük haktan düşmez. (K-142)
+- **FR-116** `/fix` commit'inin başlığı o anki isteği anlatır, PR'ın başlığını değil. (K-145)
+- **FR-117** Testler uyarlandığında sonuç yorumunda testlerin değişmediğini ya da geçmediğini söyleyen eski cümle kalmaz. (K-146)
 - **FR-79** Her `/fix` sonucu, revert commit'iyle geri alınabilir. (K-94)
 - **FR-80** Çakışma çözümü testlerden geçerse PR'ın dalına eklenir; taraflar çelişiyorsa kullanıcıya sorulur. (K-95)
 

@@ -30,7 +30,7 @@ from fixcrew.language import Texts, is_turkish
 from fixcrew.live import LiveComment
 from fixcrew.llm import ModelClient, load_keys
 from fixcrew.loop import Tool
-from fixcrew.models import ChangedTests, FileEdit, Investigation, Issue, Plan
+from fixcrew.models import ChangedTests, FileEdit, FixExplanation, Investigation, Issue, Plan
 from fixcrew.ports import ServiceError
 from fixcrew.pulls import (
     GitError,
@@ -66,6 +66,7 @@ MARK = re.compile(
     r"<!-- fixcrew:(fix|ask|review|question) user=([\w\[\]-]+)(?: question=(\d+))? -->"
 )
 SAVED_REQUEST = re.compile(r"<!-- fixcrew:request ([\w+/=]*) -->")
+ABOUT_TESTS = re.compile(r"\btest", re.I)
 SAVED_PLAN = re.compile(r"<!-- fixcrew:plan ([\w+/=]+) -->")
 MAX_COMMENT = 60_000
 # More new pieces than this would use up the quota that the question itself needs.
@@ -256,6 +257,22 @@ def _list(items: list[str]) -> str:
     return "\n".join(f"- {safe(item)}" for item in items)
 
 
+def without_tests(why: FixExplanation) -> FixExplanation:
+    """The Coder wrote this before the existing tests were adapted, so what it says about tests is
+    no longer true. The program shows the changed tests and the result itself."""
+
+    def others(texts: list[str]) -> list[str]:
+        return [text for text in texts if not ABOUT_TESTS.search(text)]
+
+    lines = why.reasoning.splitlines()
+    kept = [" ".join(others(re.split(r"(?<=[.!?])\s+", line))) for line in lines]
+    left = [new for new, old in zip(kept, lines, strict=True) if new or not old]
+    reasoning = "\n".join(left).strip()
+    return why.model_copy(
+        update={"reasoning": reasoning, "pros": others(why.pros), "cons": others(why.cons)}
+    )
+
+
 def explain(
     t: Texts,
     state: CrewState,
@@ -284,8 +301,11 @@ def explain(
         parts.append(f"### {t('Bulgular', 'Findings')}\n{safe(investigation.notes)}")
     if state["outcome"] in ("pull_request", "draft_pull_request"):
         why = state["patch"].explanation
+        if state.get("changed_tests") and state["patch"].edits:
+            why = without_tests(why)
         title = t("Ne değişti?", "What changed?") if request else t("Düzeltme", "The fix")
-        parts.append(f"### {title}\n{safe(why.reasoning)}")
+        if why.reasoning or why.pros or why.cons:
+            parts.append(f"### {title}\n{safe(why.reasoning)}".strip())
         if why.pros:
             parts.append(f"**{t('Artıları', 'Pros')}**\n{_list(why.pros)}")
         if why.cons:
@@ -786,6 +806,7 @@ class ActionRun:
         """
         command, unread = ("/fix-tests" if tests_too else "/fix"), ""
         understood = closes = ""  # Shown above the result, and a hidden mark for an answer.
+        subject = ""
         if tests_too and not request and "pull_request" in self.item:
             try:
                 request = load_request(self.github.pages(f"/issues/{self.issue_number}/comments"))
@@ -836,6 +857,7 @@ class ActionRun:
                 answer = read_answer(request, ours, pull.head, t)
                 if isinstance(answer, Answer):
                     request, understood = answer.request, answer.understood
+                    subject = answer.subject
                     closes = close_question(answer.question)
                     t = Texts(is_turkish(request))
                 elif answer:
@@ -846,7 +868,9 @@ class ActionRun:
         asked = self.event["comment"]["id"]
 
         def work(live: LiveComment) -> tuple[str, str]:
-            issue = as_issue(self.github, pull, request, asked, may_change_tests=tests_too)
+            issue = as_issue(
+                self.github, pull, request, asked, may_change_tests=tests_too, subject=subject
+            )
             with code_of(self.repo, self.github.repo, pull.head, self.github.token) as repo:
                 try:
                     state, fallbacks = self._run_crew(issue, repo, settings, live)
