@@ -256,5 +256,5 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 
 | No | Konu | Karar | Neden |
 |---|---|---|---|
-| K-145 | Commit başlığı | Model başlık yazmazsa ya da PR'ın başlığını kopyalarsa isteğin kendisi yazılır; `/fix 1` için seçilen cevap. | İlk denemede kargo değişikliğinin commit'i PR'ın eski konusunu taşıdı. |
+| K-145 | Commit başlığı | Model başlık yazmazsa ya da PR'ın başlığını kopyalarsa isteğin kendisi yazılır; `/fix 1` için seçilen cevap yazılır; ardından `/fix-tests` gelirse de bu korunur. | İlk denemede kargo değişikliğinin commit'i PR'ın eski konusunu taşıdı. |
 | K-146 | Kodlayıcı'nın testler hakkındaki sözleri | Mevcut testler uyarlandıysa Kodlayıcı'nın açıklamasından testlerle ilgili cümleleri kod çıkarır. Değişen testleri ve test sonucunu program kendisi yazar. | Kodlayıcı açıklamasını testler uyarlanmadan önce yazar; yorum kendisiyle çelişiyordu. Prompt'a yazılan uyarı 2 denemenin 2'sinde işe yaramadı, o yüzden kod yapar. |

@@ -8,7 +8,7 @@ from test_github import BOT, NOW, FakeGitHub
 from test_local import ShopAgents, git, repo  # noqa: F401
 
 from fixcrew.demo import DemoSandbox
-from fixcrew.github import ActionRun, GitHub, without_tests
+from fixcrew.github import ActionRun, GitHub, load_request, without_tests
 from fixcrew.models import ChangedTests, CheckResult, CodeRef, Conflict, FileEdit, FixExplanation
 from fixcrew.ports import Reply
 from fixcrew.pulls import fix_request, load_pull
@@ -546,6 +546,22 @@ def test_an_answer_stopped_by_a_test_goes_on_with_fix_tests(ask, server, in_the_
     assert ask("/fix 1", box=Box(broken=[SUM])).startswith("question")
     assert ask("/fix-tests", box=Box(broken=[SUM])).startswith("pull_request")
     assert "Answer: 1. The pieces" in ask.agents.issues[0].request
+    # People see the chosen answer and not the whole question with all its choices.
+    assert ask.agents.issues[0].subject == "The pieces"
+    assert "**Request:** The pieces\n" in last(server)
+
+
+def test_an_answer_stopped_by_failing_tests_keeps_its_subject(ask, server):
+    ask("/fix this is not right", **ASKS)
+    box = Box(failing=[FAILING])
+    assert ask("/fix 1", box=box) == "Stopped: failing tests"
+    ask("/fix-tests", box=box, must_pass=[FAILING])
+    assert ask.agents.issues[0].subject == "The pieces"
+
+
+def test_a_request_saved_by_an_older_version_can_be_read(server):
+    server.add("<!-- fixcrew:request bGltaXQgMTUw -->", BOT)
+    assert load_request(server.comments) == ("limit 150", "")
 
 
 def test_a_question_during_fix_tests_names_that_command(ask, server):
