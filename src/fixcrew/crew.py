@@ -10,8 +10,10 @@ from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from fixcrew.amounts import Checked, check_amounts, complaint, has_numbers
 from fixcrew.config import Settings
 from fixcrew.models import (
+    Amount,
     ChangedTests,
     CheckResult,
     CoderMemory,
@@ -43,6 +45,7 @@ MAY_CHANGE = ("fix_bug", "change_behaviour", "keep_behaviour", "only_tests")
 NEEDS_NO_PROOF = ("keep_behaviour", "only_tests")
 
 PROOF_CORRECTIONS = 2
+AMOUNTS_WAIT = 90  # Seconds that the check of the proof test waits for the amounts.
 TEST_TRIES = 3  # Tries to adapt the existing tests to one attempt of the Coder.
 REPLAN_AFTER = 2  # Failed attempts before the Planner gets one chance to change the plan.
 
@@ -73,6 +76,7 @@ class CrewState(TypedDict, total=False):
     plan: Plan
     replanned: bool
     patch: Patch
+    amounts: list[Checked]  # Amounts of the request, compared with the last patch.
     changed_tests: ChangedTests | None  # Only if a person allowed it for this run.
     tests: CheckResult
     kept: int  # Old behaviours that were tested before and after the final patch.
@@ -111,6 +115,16 @@ def _patch_problems(
     except PatchError as error:
         return [str(error)]
     return check_patch(changes, settings, may_edit_tests=may_edit_tests)
+
+
+def _checked_amounts(repo: Path, patch: Patch, amounts: list[Amount]) -> list[Checked]:
+    files = []
+    for edit in patch.edits:
+        file = repo / edit.path
+        if not is_test_file(edit.path):
+            before = file.read_bytes().decode("utf-8", "replace") if file.is_file() else ""
+            files.append((edit.path, before, edit.new_text or ""))
+    return check_amounts(amounts, files)
 
 
 def _with_old_names(edit: FileEdit, before: str, renamed: dict[str, str]) -> FileEdit:
@@ -175,9 +189,10 @@ def run_crew(
     Never writes to the repo, merges or publishes: it only returns an outcome.
     """
     started = clock()
-    helper = ThreadPoolExecutor(1)
+    helper = ThreadPoolExecutor(2)
     early: list[Future[Reply[Plan]]] = []
     unused: list[Future[Reply[Plan]]] = []
+    reading: list[Future[Reply[list[Amount]]]] = []
 
     def log(agent: str, result: str, tokens: int, since: float) -> dict[str, Any]:
         step = Step(agent, result, tokens, clock() - since)
@@ -197,6 +212,21 @@ def run_crew(
         on_stage("try_test")
         return sandbox.confirm_bug(proof)
 
+    def with_amounts(found: Investigation, wait: float) -> tuple[Investigation, int]:
+        """Add the amounts of the request once they are there. Without them the run goes on, and
+        the person is told that nobody has checked the units."""
+        if not reading or not (wait or reading[0].done()):
+            return found, 0
+        try:
+            reply = reading[0].result(timeout=wait)
+        except TimeoutError:
+            return found, 0  # The Coder looks once more.
+        except ServiceError:
+            reading.clear()
+            return found, 0
+        reading.clear()
+        return found.model_copy(update={"amounts": reply.value}), reply.tokens
+
     def detective(state: CrewState) -> dict[str, Any]:
         since = clock()
         reply = agents.investigate(state["issue"])
@@ -209,10 +239,18 @@ def run_crew(
         elif found.decision == "only_tests":
             result = "only tests have to change"
         if found.proof_test:
+            issue = state["issue"]
+            if has_numbers(issue.subject or issue.request):
+                reading.append(helper.submit(agents.read_amounts, issue, found))
+                found = found.model_copy(update={"amounts": None})
             check = confirm(found.proof_test)
             if state["issue"].request and check.passed:
                 # Most tests are right, so the Planner need not wait for the check.
                 early.append(helper.submit(agents.plan, state["issue"], found, CoderMemory()))
+            if reading:
+                on_stage("read_amounts")
+                found, used = with_amounts(found, AMOUNTS_WAIT)
+                tokens += used
             # Later nobody may change this test, so a mistake in it must be found now.
             for _ in range(PROOF_CORRECTIONS if state["issue"].request else 0):
                 on_stage("check_test")
@@ -265,21 +303,26 @@ def run_crew(
     def coder(state: CrewState) -> dict[str, Any]:
         since = clock()
         attempt = state.get("attempts", 0) + 1
-        reply = agents.write_patch(
-            state["issue"], state["investigation"], state["plan"], memory(state)
-        )
-        problems = _patch_problems(
-            repo, reply.value, state["investigation"].proof_test, settings, may_edit_tests
-        )
+        found, used = with_amounts(state["investigation"], 0)
+        reply = agents.write_patch(state["issue"], found, state["plan"], memory(state))
+        problems = _patch_problems(repo, reply.value, found.proof_test, settings, may_edit_tests)
         result = f"attempt {attempt}: " + ("blocked by the rules" if problems else "patch ready")
+        amounts: list[Checked] = []
+        if not problems:
+            amounts = _checked_amounts(repo, reply.value, found.amounts or [])
+            problems = [complaint(item) for item in amounts if item.result == "wrong_unit"]
+            if problems:
+                result = f"attempt {attempt}: an amount has the wrong unit"
         return {
+            "investigation": found,
+            "amounts": amounts,
             "patch": reply.value,
             "attempts": attempt,
             "passed": not problems,
             "failures": [failure(state, "rules", "; ".join(problems), reply.value)]
             if problems
             else [],
-            **log("coder", result, reply.tokens, since),
+            **log("coder", result, reply.tokens + used, since),
         }
 
     def change_tests(

@@ -9,8 +9,16 @@ from test_local import ShopAgents, git, repo  # noqa: F401
 
 from fixcrew.demo import DemoSandbox
 from fixcrew.github import ActionRun, GitHub, load_request, without_tests
-from fixcrew.models import ChangedTests, CheckResult, CodeRef, Conflict, FileEdit, FixExplanation
-from fixcrew.ports import Reply
+from fixcrew.models import (
+    Amount,
+    ChangedTests,
+    CheckResult,
+    CodeRef,
+    Conflict,
+    FileEdit,
+    FixExplanation,
+)
+from fixcrew.ports import Reply, ServiceError
 from fixcrew.pulls import fix_request, load_pull
 from fixcrew.questions import save_question
 from fixcrew.unfinished import _explain, working_mark
@@ -486,6 +494,37 @@ def test_renamed_tests_are_listed(ask, server, repo, in_the_way, monkeypatch):  
     assert ask("/fix-tests make shipping cost 6.00", box=Box(broken=[SUM])).startswith("pull")
     assert "### Renamed tests" in last(server)
     assert f"`{SUM}` → `{names[SUM]}`" in last(server)
+
+
+def test_amounts_are_shown(ask, server, monkeypatch):
+    amounts = [
+        Amount(asked="150 TL", known="100.00", known_in_code="10_000"),
+        Amount(asked="2 lira"),
+    ]
+    monkeypatch.setattr(Agents, "read_amounts", lambda *_: Reply(amounts), raising=False)
+    write = Agents.write_patch
+
+    def write_patch(self, *args):
+        reply = write(self, *args)
+        for edit in reply.value.edits:
+            edit.__dict__["new_text"] = edit.new_text.replace("10_000", "15_000")
+        return reply
+
+    monkeypatch.setattr(Agents, "write_patch", write_patch)
+    assert ask("/fix make the limit 150 TL").startswith("pull_request")
+    assert "### Amounts\n- 150 TL → `15_000` (example: 100.00 → `10_000`)" in last(server)
+    assert "- 2 lira: I found no number" in last(server)
+
+
+def test_unread_amounts_are_mentioned(ask, server, monkeypatch):
+    def refuse(*_):
+        raise ServiceError("no answer")
+
+    monkeypatch.setattr(Agents, "read_amounts", refuse, raising=False)
+    assert ask("/fix make the limit 150").startswith("pull_request")
+    assert "I could not check the units" in last(server)
+    assert ask("/fix make it cheaper").startswith("pull_request")
+    assert "### Amounts" not in last(server)
 
 
 def test_deleted_tests_are_listed_with_the_reason(ask, server, repo, in_the_way, monkeypatch):  # noqa: F811

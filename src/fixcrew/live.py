@@ -26,6 +26,7 @@ def live_comment(
     stages = {
         "read": t("kodu okuyor", "reading the code"),
         "try_test": t("yazdığı testi deniyor", "trying the test it wrote"),
+        "read_amounts": t("tutarların birimine bakıyor", "looking at the units of amounts"),
         "check_test": t("yazdığı testi kontrol ediyor", "checking the test it wrote"),
         "in_the_way": t("bozulan eski testi inceliyor", "looking at the old test that broke"),
         "change_tests": t("engel olan testi düzenliyor", "adapting the test in the way"),

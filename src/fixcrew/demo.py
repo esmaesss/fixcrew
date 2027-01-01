@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from fixcrew.models import (
+    Amount,
     CheckResult,
     CodeRef,
     CoderMemory,
@@ -56,6 +57,9 @@ class DemoAgents:
         self, issue: Issue, investigation: Investigation, result: CheckResult
     ) -> Reply[FileEdit | None]:
         return Reply(None)
+
+    def read_amounts(self, issue: Issue, investigation: Investigation) -> Reply[list[Amount]]:
+        return Reply([])
 
     def plan(self, issue: Issue, investigation: Investigation, memory: CoderMemory) -> Reply[Plan]:
         return Reply(Plan(files=["src/stats.py"], approach="Handle the empty list first"), 400)

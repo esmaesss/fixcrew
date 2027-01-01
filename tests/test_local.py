@@ -53,6 +53,9 @@ class ShopAgents:
         proof = FileEdit(path="tests/test_issue_1.py", new_text="def test_limit():\n    pass\n")
         return Reply(Investigation(notes="n", diagnosis=diagnosis, proof_test=proof), 10)
 
+    def read_amounts(self, issue, investigation):
+        return Reply([])
+
     def check_proof(self, issue, investigation, result):
         return Reply(None)
 

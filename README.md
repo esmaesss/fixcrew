@@ -209,9 +209,10 @@ judged by a hidden test, and 6 that must end without a change.
 - An earlier run changed the code in 2 of 2 vague requests, such as "make shipping cheaper". Now it first
   reads the request without the code. This was built after seeing the mistake; 24 other sentences, which
   were not used to build it, were all judged right.
-- **Known mistake:** once, a limit of 150.00 became `150_000` cents instead of `15_000`. The new test had
+- **Wrong units:** once, a limit of 150.00 became `150_000` cents instead of `15_000`. The new test had
   the same mistake, so it passed, and the Critic approved it. Asked again about this change, it approved it
-  in 6 of 6 tries. Check amounts yourself before you merge.
+  in 6 of 6 tries. Now code compares the amounts of a request with the numbers in the change, and the comment
+  lists them. Still look at them before you merge: amounts in words are not checked.
 - A change took 1 to 7 minutes in that run and up to 16 in a slower one; a question took under a minute.
 
 **Answering:** 15 questions about [examples/shop](examples/shop) ([evals/chat.py](evals/chat.py)). The

@@ -259,3 +259,13 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-145 | Commit başlığı | Model başlık yazmazsa ya da PR'ın başlığını kopyalarsa isteğin kendisi yazılır; `/fix 1` için seçilen cevap yazılır; ardından `/fix-tests` gelirse de bu korunur. | İlk denemede kargo değişikliğinin commit'i PR'ın eski konusunu taşıdı. |
 | K-146 | Kodlayıcı'nın testler hakkındaki sözleri | Mevcut testler uyarlandıysa Kodlayıcı'nın açıklamasından testlerle ilgili cümleleri kod çıkarır. Değişen testleri ve test sonucunu program kendisi yazar. | Kodlayıcı açıklamasını testler uyarlanmadan önce yazar; yorum kendisiyle çelişiyordu. Prompt'a yazılan uyarı 2 denemenin 2'sinde işe yaramadı, o yüzden kod yapar. |
 | K-147 | Uyarlanan testin adı eskirse | (2027-01-02, Esma'nın seçimi) Model yalnızca yeni adı söyler, adı program yazar ve eski adla eşleştirip öyle kontrol eder. Yeni adlı test geçmeli, eski adlı kalmamalı. Başka bir dosya bu adı kullanıyorsa ad değişmez. Yorumda eski ve yeni ad görünür. | `test_default_shipping_is_6_00` artık 5,00 bekliyordu. Ad serbestçe değişseydi hangi testin değiştiği izlenemezdi. |
+
+## Tutarların birimi (K-148 ile K-152, 2027-01-01'de Esma'nın seçimi, plan 2027-01-02'de onaylandı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-148 | Yöntem | Model yalnızca istekteki tutarı ve koddaki bir örneği kopyalar (100.00 → `10_000`). Hesabı ve karşılaştırmayı kod yapar. Tutar istekte, örnek kodda yoksa sayılmaz. | 150,00 bir kez `150_000` kuruş yazıldı; yeni test ve Eleştirmen aynı hatayı kaçırdı. Prompt kuralı işe yaramadı. |
+| K-149 | Ne yanlış sayılır | Yalnızca birim kayması (10'un katları, saat/dakika, 1024). Başka farklar yanlış sayılmaz. | "2 lira daha pahalı olsun" gibi doğru değişikliklere yanlış alarm verilmesin. |
+| K-150 | Ne zaman bakılır | Hesap, yeni testi kontrol eden adımdan önce verilir; her değişiklikte koddaki sayılar modele sorulmadan okunur. Kayma varsa Kodlayıcı düzeltir, düzelmezse PR'a hiçbir şey eklenmez. | Hata test kilitlenmeden düzelsin. |
+| K-151 | Yorum | Her tutarın koddaki karşılığı yazılır. Bulunamayan tutarda "sen kontrol et" denir, değişiklik yine eklenir. | Son kontrol insanda kalsın. |
+| K-152 | Süre | İstekte rakam yoksa bu adım çalışmaz. Tablo en fazla 90 saniye beklenir; gelmezse kontrol edilemediği yorumda yazar. | Yavaş model işi durdurmasın. |

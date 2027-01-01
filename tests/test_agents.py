@@ -3,7 +3,7 @@ import shutil
 import pytest
 from test_chat import SHOP, FakeModel
 
-from fixcrew.agents import ModelAgents, lint_hints
+from fixcrew.agents import ModelAgents, _diagnosis_text, lint_hints
 from fixcrew.config import Settings
 from fixcrew.index import RepoIndex
 from fixcrew.language import Explanations
@@ -466,6 +466,22 @@ def test_the_title_says_what_changes_now(crew, title, subject, expected):
     agents, _ = crew(CLEAR, READ, findings(decision="change_behaviour", title=title))
     issue = ALLOWED.model_copy(update={"subject": subject, "failing_tests": []})
     assert agents.investigate(issue).value.diagnosis.title == expected
+
+
+def test_amounts_are_copied_and_checked(crew):
+    amounts = [
+        {"asked": "6.00", "known": "100.00", "known_in_code": "10_000"},
+        {"asked": "7.00", "known": "100.00", "known_in_code": "10_000"},
+    ]
+    agents, model = crew(("submit", {"amounts": amounts}))
+    ref = {"path": "shop/cart.py", "start_line": 16, "end_line": 16}
+    facts = {"title": "t", "why_it_is_a_bug": "w", "trigger_scenarios": ["s"], "evidence": [ref]}
+    found = Investigation(notes="n", diagnosis=facts)
+    (amount,) = agents.read_amounts(ALLOWED, found).value
+    assert amount.asked == "6.00"
+    assert "make shipping cost 6.00" in model.requests[-1][1][1]["content"]
+    told = FOUND.model_copy(update={"amounts": [amount]})
+    assert "so 6.00 is 600." in _diagnosis_text(told) and "Units" not in _diagnosis_text(FOUND)
 
 
 def test_the_cause_of_failing_tests_is_found(crew):

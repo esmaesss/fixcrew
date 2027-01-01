@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-147, FR-67 ile FR-118). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-152, FR-67 ile FR-120). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -217,6 +217,8 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-116** `/fix` commit'inin başlığı o anki isteği anlatır, PR'ın başlığını değil. (K-145)
 - **FR-117** Testler uyarlandığında sonuç yorumunda testlerin değişmediğini ya da geçmediğini söyleyen eski cümle kalmaz. (K-146)
 - **FR-118** Uyarlanan testin adı artık doğru değilse program adı değiştirir; yorumda eski ve yeni ad yazar. (K-147)
+- **FR-119** İstekteki tutarlar değişiklikte yanlış birimle yazılmışsa (ör. 150,00 için `150_000` kuruş) değişiklik PR'a eklenmez. (K-148, K-149, K-150)
+- **FR-120** Sonuç yorumunda her tutarın koddaki karşılığı ya da kontrol edilemediği yazar. (K-151, K-152)
 - **FR-79** Her `/fix` sonucu, revert commit'iyle geri alınabilir. (K-94)
 - **FR-80** Çakışma çözümü testlerden geçerse PR'ın dalına eklenir; taraflar çelişiyorsa kullanıcıya sorulur. (K-95)
 
