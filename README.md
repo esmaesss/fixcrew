@@ -128,6 +128,8 @@ per person. Set `ask_permission: write` to change that. Private repos are off un
   other test in the file is different. A test that the change broke by mistake stays as it is.
 - The code and the tests are two commits that arrive together. The comment shows each changed test before
   and after, and each deleted one with the reason.
+- If the name of an adapted test is no longer true, such as `test_shipping_is_5_00`, the program gives it a
+  new one and the comment shows both. A name that another file uses stays as it is.
 - If tests fail already, it repairs those that your request is about, in the code or in the test, whichever
   is wrong. It asks if that is unclear, and only lists the others.
 - Tests that are made while they run, for example in a loop, have to be changed by hand.

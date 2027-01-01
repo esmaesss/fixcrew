@@ -133,10 +133,12 @@ class Patch(BaseModel):
 
 
 class ChangedTests(BaseModel):
-    """New versions of test files. `deleted` names each deleted test and says why."""
+    """New versions of test files. `deleted` names each deleted test and says why. `renamed` gives
+    the new name of a test, both as in the test results."""
 
     edits: list[FileEdit]
     deleted: dict[str, str] = {}
+    renamed: dict[str, str] = {}
     reasoning: Text
 
 

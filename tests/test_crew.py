@@ -551,6 +551,51 @@ def test_code_refuses_other_changes_whatever_the_model_says(old, bad, complaint)
     assert complaint in crew.complaints[1] and len(crew.ran) == 2
 
 
+def renamed(text, **names):
+    edit = FileEdit(path="tests/test_old.py", new_text=text)
+    start = "tests/test_old.py::tests.test_old::"
+    names = {start + old: start + new for old, new in names.items()}
+    return ChangedTests(edits=[edit], renamed=names, reasoning="r")
+
+
+def test_a_renamed_test_must_pass_under_its_new_name(old):
+    good = renamed(NEW_FILE.replace("test_sum", "test_total"), test_sum="test_total")
+    crew = Adapting(
+        in_way(OLD_NAMES[0]), changes=[good], tests=[broken(OLD_NAMES[0]), OK],
+        decision="change_behaviour",
+    )  # fmt: skip
+    assert go(old, crew)["outcome"] == "pull_request"
+    new = OLD_NAMES[0].replace("test_sum", "test_total")
+    assert crew.ran[-1][1] == {"must_pass": [new], "deleted": [OLD_NAMES[0]]}
+
+
+@pytest.mark.parametrize(
+    ("bad", "complaint"),
+    [
+        (renamed(NEW_FILE.replace("test_sum", "test_total")), "added or renamed"),
+        (
+            renamed(NEW_FILE.replace("test_other", "test_more"), test_other="test_more"),
+            "may not get a new name",
+        ),
+        (renamed(NEW_FILE, test_sum="test_total"), "cannot tell"),
+        (
+            renamed(
+                NEW_FILE.replace("test_sum", "test_total").replace("2 == 2", "3 == 3"),
+                test_sum="test_total",
+            ),
+            "nothing else in the file",
+        ),
+    ],
+)
+def test_a_new_name_hides_no_other_change(old, bad, complaint):
+    crew = Adapting(
+        in_way(OLD_NAMES[0]), changes=[bad, NEW_FILE], tests=[broken(OLD_NAMES[0]), OK],
+        decision="change_behaviour",
+    )  # fmt: skip
+    assert go(old, crew)["outcome"] == "pull_request"
+    assert complaint in crew.complaints[1]
+
+
 def test_tests_that_cannot_be_adapted_end_without_a_change(old):
     crew = Adapting(
         *[in_way(OLD_NAMES[0])] * 3, changes=["nonsense ("], tests=[broken(OLD_NAMES[0])],

@@ -1,7 +1,18 @@
 import pytest
 
 from fixcrew.models import FileEdit
-from fixcrew.testedits import find_tests, locate, problem_with, remove_tests, same_tests
+from fixcrew.reader import RepoReader
+from fixcrew.testedits import (
+    find_tests,
+    locate,
+    own_name,
+    problem_with,
+    remove_tests,
+    rename_test,
+    renamed_result,
+    same_tests,
+    used_by,
+)
 
 PYTHON = """import pytest
 
@@ -151,3 +162,60 @@ def test_deleting(path, text, name):
     assert remove_tests(path, text, everything) is None
     assert problem_with(whole, text, everything, everything) == ""
     assert problem_with(whole, text, [name], [name]) != ""
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "test", "title", "line", "now"),
+    [
+        ("t.py", PYTHON, "test_sum", "test_total", "def test_total(n):", "test_total"),
+        (
+            "t.py", PYTHON, "TestCart.test_empty", "test_ücret",
+            "    def test_ücret(self):", "TestCart.test_ücret",
+        ),
+        ("a.test.js", SCRIPT, "cart adds", "sums 6.00", 'it("sums 6.00", () =>', "cart sums 6.00"),
+        ("a.test.js", SCRIPT, "cart is empty", "has none", "test('has none'", "cart has none"),
+    ],
+)  # fmt: skip
+def test_renaming_changes_only_the_definition(path, text, test, title, line, now):
+    renamed, found = rename_test(path, text, test, title)
+    assert line in renamed and found == now and now in find_tests(path, renamed)
+    assert rename_test(path, renamed, now, own_name(path, text, test)) == (text, test)
+
+
+@pytest.mark.parametrize(
+    ("path", "text", "test", "title", "words"),
+    [
+        ("t.py", PYTHON, "test_sum", "total", "start with test"),
+        ("t.py", PYTHON, "test_sum", "test_x(): pass #", "start with test"),
+        ("t.py", PYTHON, "test_sum", "test_other", "already a test"),
+        ("t.py", PYTHON, "test_gone", "test_x", "cannot tell"),
+        ("t.py", PYTHON + "\nagain = test_sum\n", "test_sum", "test_x", "another place"),
+        ("a.test.js", SCRIPT, "cart adds", 'x", () => {}); it("y', "without quotes"),
+        ("a.test.js", SCRIPT, "cart adds", "is empty", "already a test"),
+        ("a.test.js", SCRIPT, "cart adds", " ", "without quotes"),
+    ],
+)
+def test_bad_new_names_are_refused(path, text, test, title, words):
+    with pytest.raises(ValueError, match=words):
+        rename_test(path, text, test, title)
+
+
+def test_the_results_use_the_new_name():
+    name = "tests/t.py::tests.t.TestCart::test_x[1-a::b]"
+    assert renamed_result(name, "TestCart.test_y") == "tests/t.py::tests.t.TestCart::test_y"
+    assert locate(renamed_result(name, "TestCart.test_y")) == ("tests/t.py", "TestCart.test_y")
+    assert renamed_result("test_a.py::test_x", "test_y") == "test_a.py::test_y"
+    assert renamed_result("a.test.js::cart adds", "cart sums") == "a.test.js::cart sums"
+
+
+def test_finds_who_else_uses_a_name(tmp_path):
+    reader = RepoReader(tmp_path)
+    (tmp_path / "t.py").write_text("def test_sum():\n    pass\n")
+    (tmp_path / "other.py").write_text("def test_sum():\n    test_sum_all = 1\n")
+    assert used_by(reader, "t.py", "test_sum") == ""
+    (tmp_path / "ci.yml").write_text("run: |\n  pytest -k test_sum\n")
+    reader.refresh()
+    assert used_by(reader, "t.py", "test_sum") == "ci.yml:2"
+    (tmp_path / "a.snap").write_text("exports[`cart adds 1`] = `45`;\n")
+    reader.refresh()
+    assert used_by(reader, "a.test.js", "cart adds") == "a.snap:1"
