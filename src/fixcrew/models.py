@@ -63,6 +63,7 @@ class Issue(BaseModel):
     body: str = ""
     # Only for a change of a pull request. The request comes from a person with write access.
     request: str = ""
+    subject: str = ""  # The request in one line, for the title of the commit.
     changes: str = ""  # What the pull request has changed so far.
     comments: str = ""
     # `/fix-tests`: a person allows changing existing tests that are in the way of the request.

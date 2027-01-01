@@ -8,8 +8,8 @@ from test_github import BOT, NOW, FakeGitHub
 from test_local import ShopAgents, git, repo  # noqa: F401
 
 from fixcrew.demo import DemoSandbox
-from fixcrew.github import ActionRun, GitHub
-from fixcrew.models import ChangedTests, CheckResult, CodeRef, Conflict, FileEdit
+from fixcrew.github import ActionRun, GitHub, load_request, without_tests
+from fixcrew.models import ChangedTests, CheckResult, CodeRef, Conflict, FileEdit, FixExplanation
 from fixcrew.ports import Reply
 from fixcrew.pulls import fix_request, load_pull
 from fixcrew.questions import save_question
@@ -397,6 +397,36 @@ def test_code_and_tests_are_two_commits_that_arrive_together(ask, server, in_the
     assert "[The code](" in body and "[The tests](" in body and "4000 + 600" in body
 
 
+def test_old_words_about_tests_are_not_shown(ask, server, in_the_way, monkeypatch):
+    """Real answer from the first trial on GitHub: it was written before the test was adapted."""
+    why = FixExplanation(
+        reasoning="Kargo `shop/cart.py` içinde 600 oldu. Sınır değişmedi.\n\n- Tek satır değişti.\n"
+        "Mevcut `tests/test_shop.py` testi 4_500 bekliyor ve bozulacak, testler değiştirilmedi.",
+        pros=["Değişiklik tek satır"],
+        cons=["test_sum_with_shipping testi başarısız olur", "Müşteri daha çok öder"],
+    )
+    write = Agents.write_patch
+
+    def write_patch(self, *args):
+        reply = write(self, *args)
+        return Reply(reply.value.model_copy(update={"explanation": why}), reply.tokens)
+
+    monkeypatch.setattr(Agents, "write_patch", write_patch)
+    assert ask("/fix-tests make shipping cost 6.00", box=Box(broken=[SUM])).startswith("pull")
+    body = last(server)
+    assert "600 oldu. Sınır değişmedi.\n\n- Tek satır değişti." in body
+    assert "bozulacak" not in body and "başarısız olur" not in body
+    assert "Değişiklik tek satır" in body and "Müşteri daha çok öder" in body
+    # Without a changed test nothing is left out.
+    assert ask("/fix make shipping cost 6.00").startswith("pull") and "bozulacak" in last(server)
+
+
+def test_nothing_is_shown_if_the_coder_wrote_only_about_tests():
+    why = FixExplanation(reasoning="The tests fail now.", pros=["Tests stay"], cons=[])
+    left = without_tests(why)
+    assert (left.reasoning, left.pros, left.cons) == ("", [], [])
+
+
 def test_fix_tests_alone_goes_on_with_the_stopped_request(ask, server, in_the_way):
     words = "make shipping cost 6.00 <!-- é -->"
     assert ask(f"/fix {words}", box=Box(broken=[SUM])).startswith("question")
@@ -508,6 +538,7 @@ def test_the_same_answer_can_be_sent_again_if_nothing_came_out(ask, server):
     ask("/fix this is not right", **ASKS)
     assert ask("/fix 1", box=Box(failing=[FAILING])) == "Stopped: failing tests"
     assert ask("/fix 1").startswith("pull_request")
+    assert ask.agents.issues[0].subject
 
 
 def test_an_answer_stopped_by_a_test_goes_on_with_fix_tests(ask, server, in_the_way):
@@ -515,6 +546,22 @@ def test_an_answer_stopped_by_a_test_goes_on_with_fix_tests(ask, server, in_the_
     assert ask("/fix 1", box=Box(broken=[SUM])).startswith("question")
     assert ask("/fix-tests", box=Box(broken=[SUM])).startswith("pull_request")
     assert "Answer: 1. The pieces" in ask.agents.issues[0].request
+    # People see the chosen answer and not the whole question with all its choices.
+    assert ask.agents.issues[0].subject == "The pieces"
+    assert "**Request:** The pieces\n" in last(server)
+
+
+def test_an_answer_stopped_by_failing_tests_keeps_its_subject(ask, server):
+    ask("/fix this is not right", **ASKS)
+    box = Box(failing=[FAILING])
+    assert ask("/fix 1", box=box) == "Stopped: failing tests"
+    ask("/fix-tests", box=box, must_pass=[FAILING])
+    assert ask.agents.issues[0].subject == "The pieces"
+
+
+def test_a_request_saved_by_an_older_version_can_be_read(server):
+    server.add("<!-- fixcrew:request bGltaXQgMTUw -->", BOT)
+    assert load_request(server.comments) == ("limit 150", "")
 
 
 def test_a_question_during_fix_tests_names_that_command(ask, server):

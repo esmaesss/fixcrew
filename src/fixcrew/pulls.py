@@ -118,7 +118,13 @@ def why_not(t: Texts, pull: Pull, default_branch: str) -> str:
 
 
 def as_issue(
-    github: Api, pull: Pull, request: str, comment: int, *, may_change_tests: bool = False
+    github: Api,
+    pull: Pull,
+    request: str,
+    comment: int,
+    *,
+    may_change_tests: bool = False,
+    subject: str = "",
 ) -> Issue:
     """The request together with the changes and the talk in the pull request."""
     return Issue(
@@ -126,6 +132,7 @@ def as_issue(
         title=pull.title,
         body=HIDDEN.sub("", pull.body)[:4000],
         request=request,
+        subject=subject,
         changes=_diff(github, pull),
         comments=_talk(github, pull, comment),
         may_change_tests=may_change_tests,

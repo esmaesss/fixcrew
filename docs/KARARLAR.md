@@ -251,3 +251,10 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-142 | Birden çok açık soru | FixCrew hangisi olduğunu sorar, `/fix A1` ile cevaplanır. Harfler sabittir. | Yanlış soruya cevap sayılmasın. |
 | K-143 | Cevaptan sonra hâlâ belirsizse | Yeni soru sorar, eskisi kapanır. Sayı sınırı yalnızca günlük 50 sorudur (K-119). | Tahmin edilmesin. |
 | K-144 | Sorunun saklanması | Soru FixCrew'un kendi yorumunda gizli saklanır; başkasının yazdığı sayılmaz. Çalışma sonuçsuz kalırsa soru açık kalır. | Aynı cevap yeniden gönderilebilsin. |
+
+## Sonuç yorumunun metinleri (K-145 ve K-146, `/fix-tests`'in GitHub'daki ilk denemesinden sonra 2027-01-01'de Esma'nın onayıyla)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-145 | Commit başlığı | Model başlık yazmazsa ya da PR'ın başlığını kopyalarsa isteğin kendisi yazılır; `/fix 1` için seçilen cevap yazılır; ardından `/fix-tests` gelirse de bu korunur. | İlk denemede kargo değişikliğinin commit'i PR'ın eski konusunu taşıdı. |
+| K-146 | Kodlayıcı'nın testler hakkındaki sözleri | Mevcut testler uyarlandıysa Kodlayıcı'nın açıklamasından testlerle ilgili cümleleri kod çıkarır. Değişen testleri ve test sonucunu program kendisi yazar. | Kodlayıcı açıklamasını testler uyarlanmadan önce yazar; yorum kendisiyle çelişiyordu. Prompt'a yazılan uyarı 2 denemenin 2'sinde işe yaramadı, o yüzden kod yapar. |

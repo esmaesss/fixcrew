@@ -30,7 +30,7 @@ from fixcrew.language import Texts, is_turkish
 from fixcrew.live import LiveComment
 from fixcrew.llm import ModelClient, load_keys
 from fixcrew.loop import Tool
-from fixcrew.models import ChangedTests, FileEdit, Investigation, Issue, Plan
+from fixcrew.models import ChangedTests, FileEdit, FixExplanation, Investigation, Issue, Plan
 from fixcrew.ports import ServiceError
 from fixcrew.pulls import (
     GitError,
@@ -65,7 +65,8 @@ BOT = "github-actions[bot]"
 MARK = re.compile(
     r"<!-- fixcrew:(fix|ask|review|question) user=([\w\[\]-]+)(?: question=(\d+))? -->"
 )
-SAVED_REQUEST = re.compile(r"<!-- fixcrew:request ([\w+/=]*) -->")
+SAVED_REQUEST = re.compile(r"<!-- fixcrew:request ([\w+/=]*)(?: ([\w+/=]+))? -->")
+ABOUT_TESTS = re.compile(r"\btest", re.I)
 SAVED_PLAN = re.compile(r"<!-- fixcrew:plan ([\w+/=]+) -->")
 MAX_COMMENT = 60_000
 # More new pieces than this would use up the quota that the question itself needs.
@@ -256,6 +257,22 @@ def _list(items: list[str]) -> str:
     return "\n".join(f"- {safe(item)}" for item in items)
 
 
+def without_tests(why: FixExplanation) -> FixExplanation:
+    """The Coder wrote this before the existing tests were adapted, so what it says about tests is
+    no longer true. The program shows the changed tests and the result itself."""
+
+    def others(texts: list[str]) -> list[str]:
+        return [text for text in texts if not ABOUT_TESTS.search(text)]
+
+    lines = why.reasoning.splitlines()
+    kept = [" ".join(others(re.split(r"(?<=[.!?])\s+", line))) for line in lines]
+    left = [new for new, old in zip(kept, lines, strict=True) if new or not old]
+    reasoning = "\n".join(left).strip()
+    return why.model_copy(
+        update={"reasoning": reasoning, "pros": others(why.pros), "cons": others(why.cons)}
+    )
+
+
 def explain(
     t: Texts,
     state: CrewState,
@@ -284,8 +301,11 @@ def explain(
         parts.append(f"### {t('Bulgular', 'Findings')}\n{safe(investigation.notes)}")
     if state["outcome"] in ("pull_request", "draft_pull_request"):
         why = state["patch"].explanation
+        if state.get("changed_tests") and state["patch"].edits:
+            why = without_tests(why)
         title = t("Ne değişti?", "What changed?") if request else t("Düzeltme", "The fix")
-        parts.append(f"### {title}\n{safe(why.reasoning)}")
+        if why.reasoning or why.pros or why.cons:
+            parts.append(f"### {title}\n{safe(why.reasoning)}".strip())
         if why.pros:
             parts.append(f"**{t('Artıları', 'Pros')}**\n{_list(why.pros)}")
         if why.cons:
@@ -338,21 +358,26 @@ def save_plan(state: CrewState) -> str:
     return f"<!-- fixcrew:plan {packed} -->"
 
 
-def save_request(request: str) -> str:
+def save_request(request: str, subject: str = "") -> str:
     """Hidden in the comment, so that `/fix-tests` alone can go on with it.
 
-    An empty request means that the last one is done.
+    An empty request means that the last one is done. `subject` is the chosen answer after
+    `/fix 1`: then the request holds the whole question and is too long to show to people.
     """
-    return f"<!-- fixcrew:request {base64.b64encode(request.encode()).decode()} -->"
+    parts = [base64.b64encode(text.encode()).decode() for text in (request, subject)]
+    return f"<!-- fixcrew:request {' '.join(parts).rstrip()} -->"
 
 
-def load_request(comments: list[dict[str, Any]]) -> str:
-    """The last request that a test stopped. Only the bot's own comments count."""
+def load_request(comments: list[dict[str, Any]]) -> tuple[str, str]:
+    """The last request that a test stopped, and its subject. Only the bot's comments count."""
     for comment in reversed(comments):
         found = SAVED_REQUEST.search(comment["body"] or "")
         if found and comment["user"]["login"] == BOT:
-            return base64.b64decode(found[1]).decode("utf-8", "replace")
-    return ""
+            request, subject = (
+                base64.b64decode(part or "").decode("utf-8", "replace") for part in found.groups()
+            )
+            return request, subject
+    return "", ""
 
 
 def changed_tests_text(t: Texts, repo: Path, changed: ChangedTests) -> str:
@@ -786,12 +811,14 @@ class ActionRun:
         """
         command, unread = ("/fix-tests" if tests_too else "/fix"), ""
         understood = closes = ""  # Shown above the result, and a hidden mark for an answer.
+        subject = ""
         if tests_too and not request and "pull_request" in self.item:
             try:
-                request = load_request(self.github.pages(f"/issues/{self.issue_number}/comments"))
+                comments = self.github.pages(f"/issues/{self.issue_number}/comments")
+                request, subject = load_request(comments)
             except (GitHubError, httpx.HTTPError) as error:
                 unread = safe(str(error))
-            understood = " ".join(request.split())[:500]
+            understood = subject or " ".join(request.split())[:500]
         t = Texts(is_turkish(f"{request} {self.item['title']} {self.item['body'] or ''}"))
         default = self.event["repository"]["default_branch"]
         pull = None
@@ -836,6 +863,7 @@ class ActionRun:
                 answer = read_answer(request, ours, pull.head, t)
                 if isinstance(answer, Answer):
                     request, understood = answer.request, answer.understood
+                    subject = answer.subject
                     closes = close_question(answer.question)
                     t = Texts(is_turkish(request))
                 elif answer:
@@ -846,12 +874,14 @@ class ActionRun:
         asked = self.event["comment"]["id"]
 
         def work(live: LiveComment) -> tuple[str, str]:
-            issue = as_issue(self.github, pull, request, asked, may_change_tests=tests_too)
+            issue = as_issue(
+                self.github, pull, request, asked, may_change_tests=tests_too, subject=subject
+            )
             with code_of(self.repo, self.github.repo, pull.head, self.github.token) as repo:
                 try:
                     state, fallbacks = self._run_crew(issue, repo, settings, live)
                 except TestsFail as error:
-                    return self._tests_fail(t, user, request, error.names), "Stopped: failing tests"
+                    return self._tests_fail(t, user, issue, error.names), "Stopped: failing tests"
                 body = self._finish_change(t, repo, pull, request, state, fallbacks, closes)
             kind = "question" if state["outcome"] == "question" else "fix"
             line = f"{state['outcome']}: {state['reason']}"
@@ -863,7 +893,7 @@ class ActionRun:
         return self._with_live_comment(t, user, command, settings, work)
 
     @staticmethod
-    def _tests_fail(t: Texts, user: str, request: str, names: list[str]) -> str:
+    def _tests_fail(t: Texts, user: str, issue: Issue, names: list[str]) -> str:
         title = t("Değişiklik yapılmadı", "Nothing was changed")
         text = t(
             "Bu PR'da şu testler zaten geçmiyor. Bu durumda yeni değişikliğin bir şeyi bozup "
@@ -875,7 +905,9 @@ class ActionRun:
             "`/fix-tests`: I will repair those that your request is about and list the others.",
         )
         listed = _list([f"`{name}`" for name in names[:20]])
-        mark = f"<!-- fixcrew:question user={user} -->\n{save_request(request)}"
+        mark = (
+            f"<!-- fixcrew:question user={user} -->\n{save_request(issue.request, issue.subject)}"
+        )
         return f"{mark}\n### {title}\n{text}\n\n{listed}"
 
     def _finish_change(
@@ -903,7 +935,7 @@ class ActionRun:
                 link(f"[{ref.path}:{ref.start_line}-{ref.end_line}]") for ref in found.places
             )
             stopped = found.decision == "tests_must_change" and command == "/fix"
-            saved = save_request(request) if stopped else ""
+            saved = save_request(request, state["issue"].subject) if stopped else ""
             text = found.notes
             if found.choices:
                 saved = save_question(found.question, found.choices, request, pull.head)
@@ -934,7 +966,7 @@ class ActionRun:
                     "`/fix-tests`.",
                 )
                 hint += "\n\n" + _list([f"`{name}`" for name in tests.broken[:20]]) + "\n\n"
-                hint += f"{save_request(request)}\n"
+                hint += f"{save_request(request, state['issue'].subject)}\n"
             return f"### {title}\n{safe(state['reason'])}\n\n{hint}{text}"
         assert found is not None
         proof = found.proof_test
