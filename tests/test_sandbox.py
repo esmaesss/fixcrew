@@ -258,5 +258,10 @@ def test_named_tests_must_pass_or_be_gone(docker, tmp_path):
         assert "should be deleted" in box.run_tests(None, changed(good), deleted=[y]).details
         assert box.run_tests(None, changed(good[:28]), must_pass=[x], deleted=[y]).passed
         assert box.run_tests(None, changed(good[:28]), must_pass=[x]).broken == [y]
+        # A renamed test: the new name must pass and the old one must be gone.
+        other = good.replace("test_y", "test_z")
+        names = {"must_pass": [x, "test_a.py::test_z"], "deleted": [y]}
+        assert box.run_tests(None, changed(other), **names).passed
+        assert not box.run_tests(None, changed(good), **names).passed
         skipped = "import pytest\n\n\n@pytest.mark.skip\n" + good
         assert "must pass" in box.run_tests(None, changed(skipped), must_pass=[x]).details

@@ -13,6 +13,7 @@ from tree_sitter import Node
 
 from fixcrew.models import FileEdit
 from fixcrew.parsing import syntax_tree
+from fixcrew.reader import RepoReader
 
 Spans = dict[str, list[tuple[int, int]]]
 ASSERTION = re.compile(rb"\bassert|\bexpect\s*\(|\braises\b|\bwarns\b|\.should\b|\bfail\(")
@@ -159,6 +160,74 @@ def remove_tests(path: str, text: str, tests: Collection[str]) -> str | None:
     return _without(text, [span for name in tests for span in found.get(name, [])])
 
 
+def _own_name(path: str, text: str, test: str) -> tuple[int, int]:
+    """Where the definition of a test says its name, in bytes, without its class or groups."""
+    spans = find_tests(path, text).get(test, [])
+    if len(spans) != 1:
+        raise ValueError(f"cannot tell which lines belong to {test}")
+    start, end = spans[0]
+    body = text.encode()[start:end]
+    if path.endswith(".py"):
+        name = re.escape(test.rpartition(".")[2].encode())
+        found = re.search(rb"^\s*(?:async\s+)?def\s+(" + name + rb")\s*\(", body, re.M)
+    else:
+        found = re.match(rb"""\w+(?:\.\w+)*\s*\(\s*["'`]([^"'`\\\n]+)["'`]""", body)
+    if not found:
+        raise ValueError(f"cannot tell where the name of {test} is written")
+    return start + found.start(1), start + found.end(1)
+
+
+def own_name(path: str, text: str, test: str) -> str:
+    start, end = _own_name(path, text, test)
+    return text.encode()[start:end].decode()
+
+
+def rename_test(path: str, text: str, test: str, title: str) -> tuple[str, str]:
+    """Give one test a new name. Returns the text and how `find_tests` calls the test now.
+
+    Only the definition changes. Raise ValueError if the new name cannot be used.
+    """
+    start, end = _own_name(path, text, test)
+    data = text.encode()
+    old = data[start:end].decode()
+    if path.endswith(".py"):
+        if not (title.isidentifier() and title.startswith("test")):
+            raise ValueError(f"{title!r} is no name for a test: it must start with test")
+        if len(re.findall(rf"\b{re.escape(old)}\b", text)) != 1:
+            raise ValueError(f"{old} is also used in another place of {path}")
+    elif title != title.strip() or not title or re.search(r"[\"'`\\\n]|\$\{", title):
+        raise ValueError(f"{title!r} must be one line without quotes")
+    new = test[: len(test) - len(old)] + title
+    if new in find_tests(path, text):
+        raise ValueError(f"there is already a test named {new}")
+    return (data[:start] + title.encode() + data[end:]).decode(), new
+
+
+def renamed_result(name: str, new: str) -> str:
+    """How the results call the test `name` after it was renamed to `new`, as in `find_tests`."""
+    path, _, rest = name.partition("::")
+    if not path.endswith(".py"):
+        return f"{path}::{new}"
+    group, colons, _ = rest.partition("[")[0].rpartition("::")
+    return f"{path}::{group}{colons}{new.rpartition('.')[2]}"
+
+
+def used_by(reader: RepoReader, path: str, test: str) -> str:
+    """A place in another file that names this test, such as a snapshot or an import.
+
+    Another test with the same name does not count.
+    """
+    python = path.endswith(".py")
+    word = test.rpartition(".")[2] if python else test
+    whole = (
+        re.compile(rf"(?<!def )\b{re.escape(word)}\b") if python else re.compile(re.escape(word))
+    )
+    for found in reader.search([word], limit=1000):
+        if found.path != path and whole.search(found.text):
+            return f"{found.path}:{found.line}"
+    return ""
+
+
 def problem_with(
     edit: FileEdit, before: str, allowed: Collection[str], deleted: Collection[str]
 ) -> str:
@@ -172,7 +241,7 @@ def problem_with(
     if unknown := set(allowed) - set(old):
         return f"{path}: cannot tell which lines belong to {_names(unknown)}"
     if added := set(new) - set(old):
-        return f"{path}: tests must not be added or renamed: {_names(added)}"
+        return f"{path}: tests must not be added or renamed here: {_names(added)}"
     gone = set(old) - set(new)
     if gone != set(deleted):
         wrong = _names(gone ^ set(deleted))

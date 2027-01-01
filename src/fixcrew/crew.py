@@ -26,7 +26,14 @@ from fixcrew.models import (
 from fixcrew.patching import PatchError, describe_edits
 from fixcrew.ports import Agents, Reply, Sandbox, ServiceError
 from fixcrew.rules import check_patch, is_test_file
-from fixcrew.testedits import locate, not_found, problem_with, same_tests
+from fixcrew.testedits import (
+    locate,
+    not_found,
+    own_name,
+    problem_with,
+    rename_test,
+    same_tests,
+)
 
 Outcome = Literal[
     "pull_request", "draft_pull_request", "awaiting_plan_approval", "question", "report"
@@ -106,6 +113,16 @@ def _patch_problems(
     return check_patch(changes, settings, may_edit_tests=may_edit_tests)
 
 
+def _with_old_names(edit: FileEdit, before: str, renamed: dict[str, str]) -> FileEdit:
+    """Undo the declared new names, so that the edit can be compared with the old file."""
+    text = edit.new_text
+    for old, new in renamed.items():
+        (path, test), (_, now) = locate(old), locate(new)
+        if path == edit.path and text is not None:
+            text, _ = rename_test(path, text, now, own_name(path, before, test))
+    return edit.model_copy(update={"new_text": text})
+
+
 def _test_problems(
     repo: Path, patch: Patch, proof: FileEdit | None, settings: Settings,
     changed: ChangedTests, allowed: list[str],
@@ -119,12 +136,20 @@ def _test_problems(
         deleted.setdefault(path, set()).add(test)
     if others := {edit.path for edit in changed.edits} - set(names):
         return [f"{path}: this file may not be changed now" for path in sorted(others)]
+    may = {locate(name) for name in allowed} - set(map(locate, changed.deleted))
+    if others := [name for name in changed.renamed if locate(name) not in may]:
+        return [f"{name}: this test may not get a new name" for name in others]
     everything = patch.model_copy(update={"edits": [*patch.edits, *changed.edits]})
     problems = _patch_problems(repo, everything, proof, settings, True)
     if problems:
         return problems
     for edit in changed.edits:
         before = (repo / edit.path).read_bytes().decode("utf-8")
+        try:
+            edit = _with_old_names(edit, before, changed.renamed)
+        except ValueError as error:
+            problems.append(f"{edit.path}: {error}")
+            continue
         gone = deleted.pop(edit.path, set())
         problems.append(problem_with(edit, before, names[edit.path], gone))
     problems += [f"{path}: nothing was deleted there" for path in deleted]
@@ -272,12 +297,13 @@ def run_crew(
             if problems := _test_problems(repo, patch, found.proof_test, settings, changed, names):
                 complaint = "; ".join(problems)
                 continue
-            gone = {locate(name) for name in changed.deleted}
+            gone = {locate(name) for name in (*changed.deleted, *changed.renamed)}
+            stay = [name for name in names if locate(name) not in gone]
             result = sandbox.run_tests(
                 found.proof_test,
                 [*patch.edits, *changed.edits],
-                must_pass=[*found.must_pass, *(n for n in names if locate(n) not in gone)],
-                deleted=list(changed.deleted),
+                must_pass=[*found.must_pass, *stay, *changed.renamed.values()],
+                deleted=[*changed.deleted, *changed.renamed],
             )
             if result.passed:
                 return changed, result, tokens

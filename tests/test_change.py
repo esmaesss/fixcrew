@@ -477,6 +477,17 @@ def test_only_an_outdated_test_changes(ask, server, in_the_way):
     assert "See only this change" in last(server)
 
 
+def test_renamed_tests_are_listed(ask, server, repo, in_the_way, monkeypatch):  # noqa: F811
+    text = (repo / "tests/test_shop.py").read_text().replace("test_sum_with_shipping", "test_six")
+    edit = FileEdit(path="tests/test_shop.py", new_text=text)
+    names = {SUM: SUM.replace("test_sum_with_shipping", "test_six")}
+    changed = ChangedTests(edits=[edit], renamed=names, reasoning="r")
+    monkeypatch.setattr(Agents, "changed", changed)
+    assert ask("/fix-tests make shipping cost 6.00", box=Box(broken=[SUM])).startswith("pull")
+    assert "### Renamed tests" in last(server)
+    assert f"`{SUM}` → `{names[SUM]}`" in last(server)
+
+
 def test_deleted_tests_are_listed_with_the_reason(ask, server, repo, in_the_way, monkeypatch):  # noqa: F811
     from fixcrew.testedits import remove_tests
 

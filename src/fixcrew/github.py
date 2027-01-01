@@ -395,6 +395,10 @@ def changed_tests_text(t: Texts, repo: Path, changed: ChangedTests) -> str:
     if diffs:
         title = t("Değişen testler", "Changed tests")
         parts.append(f"### {title}\n{safe(changed.reasoning)}\n\n" + "\n\n".join(diffs))
+    if changed.renamed:
+        title = t("Adı değişen testler", "Renamed tests")
+        listed = _list([f"`{old}` → `{new}`" for old, new in changed.renamed.items()])
+        parts.append(f"### {title}\n{listed}")
     if changed.deleted:
         title = t("Silinen testler", "Deleted tests")
         listed = _list([f"`{name}`: {reason}" for name, reason in changed.deleted.items()])

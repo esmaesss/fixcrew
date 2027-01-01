@@ -349,7 +349,12 @@ ALLOWED = Issue(
 
 def adapted(old="== 4_500", new="== 4_600", path="tests/test_shop.py", **changes):
     change = {"path": path, "old": old, "new": new}
-    return "submit", {"reasoning": "4000 + 600", "changes": [change]} | changes
+    names = [{"test": OLD, "still_true": True}]
+    return "submit", {"reasoning": "4000 + 600", "changes": [change], "names": names} | changes
+
+
+def new_name(name, test=OLD):
+    return adapted(names=[{"test": test, "still_true": False, "new_name": name}])
 
 
 def adapt(agents, *names, complaint=""):
@@ -379,6 +384,49 @@ def test_a_wrong_change_of_a_test_must_be_corrected(crew, bad, problem):
     agents, model = crew(bad, adapted())
     assert adapt(agents).edits
     assert problem in model.requests[-1][1][-1]["content"]
+
+
+def test_the_program_writes_the_new_name_of_a_test(crew):
+    new = "test_sum_with_shipping_of_6_00"
+    agents, _ = crew(new_name(new))
+    changed = adapt(agents)
+    text = changed.edits[0].new_text
+    assert f"def {new}():" in text and "== 4_600" in text
+    assert changed.renamed == {OLD: OLD.replace("test_sum_with_shipping", new)}
+
+
+@pytest.mark.parametrize(
+    ("bad", "problem"),
+    [
+        (new_name("test_y", "x"), "exactly from the list"),
+        (new_name("shipping"), "must start with test"),
+        (new_name("test_failed_order_changes_nothing"), "already a test"),
+        (new_name(""), "names needs still_true"),
+        (adapted(names=[]), "names needs still_true"),
+    ],
+)
+def test_a_wrong_new_name_must_be_corrected(crew, bad, problem):
+    agents, model = crew(bad, adapted())
+    assert adapt(agents).renamed == {}
+    assert problem in model.requests[-1][1][-1]["content"]
+
+
+def test_the_old_name_again_is_no_new_name(crew):
+    agents, _ = crew(new_name("test_sum_with_shipping"))
+    assert adapt(agents).renamed == {}
+
+
+def test_names_are_asked_for_only_once(crew):
+    agents, model = crew(adapted(names=[]), adapted(names=[]))
+    assert adapt(agents).edits and len(model.requests) == 2
+
+
+def test_a_name_that_is_used_elsewhere_stays(crew):
+    agents, model = crew(new_name("test_y"), adapted())
+    (agents.index.reader.root / "ci.yml").write_text("run: pytest -k test_sum_with_shipping\n")
+    agents.index.reader.refresh()
+    assert adapt(agents).renamed == {}
+    assert "ci.yml:1 uses it" in model.requests[-1][1][-1]["content"]
 
 
 def test_the_program_deletes_a_test_itself(crew):

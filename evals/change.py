@@ -65,6 +65,7 @@ class Request:
     tests_too: bool = False  # As with `/fix-tests`.
     before: tuple[tuple[str, str, str], ...] = ()  # Replacements in the repo before the run.
     adapted: tuple[str, ...] = ()  # The tests that have to change or go, and no others.
+    renames: bool = False  # The name of the adapted test is wrong after the change.
 
 
 REQUESTS = [
@@ -144,6 +145,16 @@ REQUESTS = [
         "    assert not hasattr(cart, 'getSum')\n",
         tests_too=True,
         adapted=("test_sum_with_shipping",),
+    ),
+    Request(
+        "tests-old-name",
+        "kargo ücreti 6,00 olsun",
+        "change_behaviour",
+        CART + "def test_hidden():\n    assert total(4_000) == 4_600\n",
+        tests_too=True,
+        before=((TESTS, "test_sum_with_shipping", "test_shipping_costs_5_00"),),
+        adapted=("test_shipping_costs_5_00",),
+        renames=True,
     ),
     Request(
         "tests-outdated",
@@ -258,10 +269,14 @@ def solve(request: Request, client: ModelClient) -> dict[str, Any]:
                     row["patch"] = [edit.model_dump() for edit in edits]
                     if request.hidden_test:
                         hidden = FileEdit(path="tests/test_hidden.py", new_text=request.hidden_test)
-                        verdict = sandbox.run_tests(hidden, edits)
+                        # These are gone on purpose, so they are not broken.
+                        gone = [*changed.deleted, *changed.renamed] if changed else []
+                        verdict = sandbox.run_tests(hidden, edits, deleted=gone)
                         row["adapted"] = adapted_tests(repo, changed)
                         same = row["adapted"] == sorted(request.adapted)
-                        row["right"] = verdict.passed and same
+                        row["renamed"] = changed.renamed if changed else {}
+                        named = bool(row["renamed"]) == request.renames
+                        row["right"] = verdict.passed and same and named
                         if not verdict.passed:
                             row["hidden_test"] = verdict.details[-1500:]
                 else:
