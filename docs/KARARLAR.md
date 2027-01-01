@@ -227,7 +227,7 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 |---|---|---|---|
 | K-129 | Yeni test geçti, eski test bozuldu | Dedektif nedenine bakar. Eski test isteğin değiştirdiği davranışı bekliyorsa tekrar denenmez, hemen sorulur. Kodcu'nun hatasıysa yeniden denenir. Yalnızca `/fix`. | Engel olan test için 3 deneme boşa gidiyordu. Hata Kodcu'daysa kullanıcıya doğru bir testi değiştirmesi söylenmesin. |
 
-## `/fix-tests` (K-130 ile K-135 arası 2026-12-30'da Esma'nın seçimiyle kararlaştırıldı; K-136 ve K-137 kodlanırken eklendi, onay bekliyor)
+## `/fix-tests` (K-130 ile K-135 arası 2026-12-30'da Esma'nın seçimiyle kararlaştırıldı; K-136 ve K-137 kodlanırken eklendi ve aynı gün onaylandı)
 
 | No | Konu | Karar | Neden |
 |---|---|---|---|
@@ -239,3 +239,15 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-135 | Zaten geçmeyen testler | Nedenine bakılır; kod yanlışsa kod, test eskiyse test düzeltilir, belli değilse sorulur. İlgisizlere dokunulmaz. | Doğru bir test koda uydurulmasın. |
 | K-136 | Yeri bulunamayan testler | Döngüyle veya değişkenle adlandırılan testler değiştirilmez, kullanıcıya söylenir. | Neyin değiştiği kontrol edilemez. |
 | K-137 | Yalnızca test eskiyse | Planlayıcı ve kanıt testi atlanır, tek commit olur. | Değişecek kod yoktur. |
+
+## Numaralı sorular ve `/fix 1` (K-138 ile K-144 arası 2026-12-30'da Esma'nın seçimi ve plan onayıyla kararlaştırıldı)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-138 | Sorunun biçimi | Tek kısa soru ve 2-4 numaralı seçenek. Her seçenek olduğu gibi uygulanabilir. Kod satırları sorunun içinde değil, altındaki bağlantılarda durur. | Gerçek denemede soru zor anlaşılıyordu. |
+| K-139 | Cevaba ek | `/fix 2 ama sınır 200 olsun` yazılabilir, seçenek ve ek birlikte okunur. | İsteği baştan yazmak gerekmesin. |
+| K-140 | Kim cevaplar | Yazma yetkisi olan herkes. | Ekipte soruyu başka biri de cevaplayabilir. |
+| K-141 | Sorudan sonra yeni commit | Eski numara geçersizdir, ilk isteğe yeni kodla yeniden bakılır. | Seçenekler yeni koda uymayabilir. |
+| K-142 | Birden çok açık soru | FixCrew hangisi olduğunu sorar, `/fix A1` ile cevaplanır. Harfler sabittir. | Yanlış soruya cevap sayılmasın. |
+| K-143 | Cevaptan sonra hâlâ belirsizse | Yeni soru sorar, eskisi kapanır. Sayı sınırı yalnızca günlük 50 sorudur (K-119). | Tahmin edilmesin. |
+| K-144 | Sorunun saklanması | Soru FixCrew'un kendi yorumunda gizli saklanır; başkasının yazdığı sayılmaz. Çalışma sonuçsuz kalırsa soru açık kalır. | Aynı cevap yeniden gönderilebilsin. |

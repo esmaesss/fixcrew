@@ -44,6 +44,13 @@ from fixcrew.pulls import (
     open_fix_of,
     why_not,
 )
+from fixcrew.questions import (
+    Answer,
+    close_question,
+    looks_like_answer,
+    read_answer,
+    save_question,
+)
 from fixcrew.reader import RepoReader
 from fixcrew.review import review_changes
 from fixcrew.runners import choose_runner
@@ -777,13 +784,14 @@ class ActionRun:
         `tests_too` means `/fix-tests`: tests that are in the way may change as well. Without a
         request it goes on with the last one that such a test has stopped.
         """
-        command, remembered, unread = ("/fix-tests" if tests_too else "/fix"), False, ""
+        command, unread = ("/fix-tests" if tests_too else "/fix"), ""
+        understood = closes = ""  # Shown above the result, and a hidden mark for an answer.
         if tests_too and not request and "pull_request" in self.item:
             try:
                 request = load_request(self.github.pages(f"/issues/{self.issue_number}/comments"))
             except (GitHubError, httpx.HTTPError) as error:
                 unread = safe(str(error))
-            remembered = bool(request)
+            understood = " ".join(request.split())[:500]
         t = Texts(is_turkish(f"{request} {self.item['title']} {self.item['body'] or ''}"))
         default = self.event["repository"]["default_branch"]
         pull = None
@@ -817,6 +825,21 @@ class ActionRun:
                 problem += safe(str(error))
             else:
                 problem = why_not(t, pull, default)
+        if pull and not problem and not understood and looks_like_answer(request):
+            try:
+                comments = self.github.pages(f"/issues/{self.issue_number}/comments")
+            except (GitHubError, httpx.HTTPError) as error:
+                problem = t("Yorumlar okunamadı: ", "The comments could not be read: ")
+                problem += safe(str(error))
+            else:
+                ours = [item for item in comments if item["user"]["login"] == BOT]
+                answer = read_answer(request, ours, pull.head, t)
+                if isinstance(answer, Answer):
+                    request, understood = answer.request, answer.understood
+                    closes = close_question(answer.question)
+                    t = Texts(is_turkish(request))
+                elif answer:
+                    problem = safe(answer)
         if problem or pull is None:
             self.github.comment(self.issue_number, f"**FixCrew**: {problem}")
             return "Stopped: /fix is not possible here"
@@ -829,12 +852,12 @@ class ActionRun:
                     state, fallbacks = self._run_crew(issue, repo, settings, live)
                 except TestsFail as error:
                     return self._tests_fail(t, user, request, error.names), "Stopped: failing tests"
-                body = self._finish_change(t, repo, pull, request, state, fallbacks)
+                body = self._finish_change(t, repo, pull, request, state, fallbacks, closes)
             kind = "question" if state["outcome"] == "question" else "fix"
             line = f"{state['outcome']}: {state['reason']}"
-            if remembered:
+            if understood:
                 title = t("İstek", "Request")
-                body = f"**{title}:** {safe(' '.join(request.split())[:500])}\n\n{body}"
+                body = f"**{title}:** {safe(understood)}\n\n{body}"
             return f"<!-- fixcrew:{kind} user={user} -->\n{body}", line
 
         return self._with_live_comment(t, user, command, settings, work)
@@ -863,7 +886,11 @@ class ActionRun:
         request: str,
         state: CrewState,
         fallbacks: list[str],
+        closes: str,
     ) -> str:
+        """`closes` marks the question that this request has answered. It stays open if nothing
+        came out, so that the same answer can be sent once more."""
+
         def link(text: str) -> str:
             return with_links(text, self.github.repo, pull.head)
 
@@ -877,7 +904,20 @@ class ActionRun:
             )
             stopped = found.decision == "tests_must_change" and command == "/fix"
             saved = save_request(request) if stopped else ""
-            parts = [saved, f"### {title}\n{link(safe(found.notes))}", places, how]
+            text = found.notes
+            if found.choices:
+                saved = save_question(found.question, found.choices, request, pull.head)
+                numbered = [f"{number}. {item}" for number, item in enumerate(found.choices, 1)]
+                text = f"**{found.question}**\n\n" + "\n".join(numbered)
+                how = t(
+                    "Hiçbir şey değiştirmedim. Cevap için seçeneğin numarasını yaz: "
+                    f"`{command} 1`. Ek yapabilirsin: `{command} 1 ama ...`. Hiçbiri uymuyorsa "
+                    f"isteğini yaz: `{command} <isteğin>`.",
+                    "I did not change anything. Answer with the number of a choice: "
+                    f"`{command} 1`. You can add something: `{command} 1 but ...`. If none fits, "
+                    f"write your request: `{command} <your request>`.",
+                )
+            parts = [closes, saved, f"### {title}\n{link(safe(text))}", places, how]
             return "\n\n".join(part for part in parts if part)
         text = explain(t, state, fallbacks, link, request=True)
         if state["outcome"] != "pull_request":
@@ -936,6 +976,7 @@ class ActionRun:
             listed = _list([f"`{name}`" for name in others[:20]])
             tests_text += f"**{note}:**\n{listed}\n\n"
         done_mark = f"{save_request('')}\n" if state["issue"].may_change_tests else ""
+        done_mark += f"{closes}\n" if closes else ""
         notes = self._notes(t, repo, pull)
         return f"{done_mark}### {title}\n{links}\n\n{notes}{tests_text}{text}"
 
