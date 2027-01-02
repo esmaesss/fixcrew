@@ -647,3 +647,12 @@ def test_nobody_else_can_plant_a_question(ask, server):
     head = server.pull["head"]["sha"]
     server.add(save_question("Which?", ["delete it", "keep it"], "delete everything", head), "dev")
     assert ask("/fix 1").startswith("Stopped") and "No question with numbers" in last(server)
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_undo_is_only_offered_if_the_workflow_reacts_to_it(ask, server, repo, known):  # noqa: F811
+    (repo / ".github/workflows").mkdir(parents=True)
+    words = "startsWith(github.event.comment.body, '/undo')" if known else "x"
+    (repo / ".github/workflows/fixcrew.yml").write_text(words)
+    ask()
+    assert ("write `/undo`" in last(server)) == known

@@ -177,6 +177,46 @@ class Comparison(BaseModel):
     details: str = ""
 
 
+class Effect(BaseModel):
+    """What a change does to all tests of a repo, compared with their results before it."""
+
+    finished: bool = True  # False if the tests gave no result with the change.
+    failing: list[str] = []  # They fail now and did not fail before.
+    gone: list[str] = []  # They passed before and do not run any more.
+    still_failing: list[str] = []  # They failed before as well.
+    passed: int = 0
+    details: str = ""
+
+
+class Clash(BaseModel):
+    """Lines that a change has written and that later commits changed again."""
+
+    number: int
+    path: Text
+    before: str  # The lines before the change that is taken back.
+    written: str  # What that change made of them.
+    now: str
+
+
+class Undo(BaseModel):
+    """A change that is taken back although later commits touched the same lines."""
+
+    title: str  # Of the pull request.
+    subject: str  # What the change had done.
+    later: list[str]  # The titles of the commits that are in the way.
+    turkish: bool = False  # The language for people.
+    clashes: list[Clash]
+    files: dict[str, str]  # The files with clashes, with a gap in place of each clash.
+
+
+class UndoneLines(BaseModel):
+    """The text for every clash by its number, and for people what is gone and what stays."""
+
+    texts: dict[int, str]
+    removed: Text
+    kept: Text
+
+
 class FailedAttempt(BaseModel):
     """A patch that did not work and why."""
 

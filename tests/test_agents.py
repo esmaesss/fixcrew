@@ -8,7 +8,17 @@ from fixcrew.config import Settings
 from fixcrew.index import RepoIndex
 from fixcrew.language import Explanations
 from fixcrew.loop import Rejected
-from fixcrew.models import CheckResult, CoderMemory, FileEdit, Investigation, Issue, Plan
+from fixcrew.models import (
+    CheckResult,
+    Clash,
+    CoderMemory,
+    FileEdit,
+    Investigation,
+    Issue,
+    Plan,
+    Undo,
+    UndoneLines,
+)
 from fixcrew.reader import RepoReader
 
 ISSUE = Issue(number=3, title="Shipping at exactly 100.00", body="It should be free")
@@ -531,3 +541,73 @@ def test_a_question_that_nobody_can_answer_is_corrected(crew, changes, problem):
     found = agents.investigate(REQUEST).value
     assert (found.question, found.choices) == (QUESTION["question"], QUESTION["choices"])
     assert problem in model.requests[-1][1][-1]["content"]
+
+
+GAP = Undo(
+    title="Shipping",
+    subject="Cost 6",
+    later=["[fixcrew] Rename"],
+    clashes=[Clash(number=1, path="a.py", before="A = 5\n", written="A = 6\n", now="B = 6\n")],
+    files={"a.py": "# top\n<<< CLASH 1 >>>\n\nx = 1\n"},
+)
+
+
+def lines(text, number=1, removed="cost 6"):
+    clashes = [{"number": number, "text": text}]
+    return "submit", {"clashes": clashes, "removed": removed, "kept": "the name"}
+
+
+def test_only_the_lines_of_a_clash_are_written(crew):
+    agents, model = crew(lines("B = 5"))
+    done = agents.take_back(GAP, "the name was lost").value
+    assert done.texts == {1: "B = 5\n"} and done.removed == "cost 6"
+    prompt = model.requests[-1][1][1]["content"]
+    assert all(part in prompt for part in ("A = 5", "A = 6", "B = 6", "Rename", "was lost"))
+
+
+@pytest.mark.parametrize(
+    ("bad", "problem"),
+    [
+        (lines("B = 5", number=2), "exactly once"),
+        (lines("# top\nB = 5"), "only the lines"),
+        (lines("B = 5\n\nx = 1"), "only the lines"),
+        (lines("<<< CLASH 1 >>>"), "only the lines"),
+        (lines("B = ("), "syntax error"),
+        (lines("B = 5", removed="What <undone> did"), "does not know the word"),
+    ],
+)
+def test_wrong_lines_for_a_clash_must_be_corrected(crew, bad, problem):
+    agents, model = crew(bad, lines("B = 5\n"))
+    assert agents.take_back(GAP, "").value.texts == {1: "B = 5\n"}
+    assert problem in model.requests[-1][1][-1]["content"]
+
+
+def test_a_number_of_the_undone_change_is_questioned_once(crew):
+    undo = GAP.model_copy(deep=True)
+    clash = undo.clashes[0]
+    clash.before, clash.written, clash.now = "A = 500\n", "A = 600\n", "B = 600\n"
+    agents, model = crew(lines("B = 600"), lines("B = 500"))
+    assert agents.take_back(undo, "").value.texts == {1: "B = 500\n"}
+    assert "600 came in with" in model.requests[-1][1][-1]["content"]
+    agents, _ = crew(lines("B = 600"), lines("B = 600"))
+    assert agents.take_back(undo, "").value.texts == {1: "B = 600\n"}
+
+
+def test_short_turkish_titles_get_a_turkish_explanation(crew):
+    agents, model = crew(lines("B = 5"), lines("B = 5", removed="Kargo ücreti 6,00 değil artık"))
+    undo = GAP.model_copy(update={"subject": "Kargo 6,00 olsun", "turkish": True})
+    assert "Kargo" in agents.take_back(undo, "").value.removed
+    assert "not in Turkish" in model.requests[-1][1][-1]["content"]
+
+
+def test_no_line_may_be_left_in_a_clash(crew):
+    agents, _ = crew(lines(""))
+    assert agents.take_back(GAP, "").value.texts == {1: ""}
+
+
+def test_the_critic_sees_the_solved_lines(crew):
+    agents, model = crew(("submit", {"approved": False, "reason": "the name is lost"}))
+    solved = UndoneLines(texts={1: "A = 5\n"}, removed="r", kept="k")
+    verdict = agents.check_undo(GAP, solved, []).value
+    assert not verdict.passed and verdict.details == "the name is lost"
+    assert "as Coder left them\nA = 5" in model.requests[-1][1][1]["content"]

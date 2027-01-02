@@ -99,6 +99,7 @@ be run again at any time. Add `--lang tr` for Turkish.
 | Comment `/ask <question>`, or start a new issue with it | Read access* | An answer with links to the lines |
 | Comment `/fix <request>` on a pull request | Write access | One tested commit on its branch, or a question |
 | Comment `/fix-tests` or `/fix-tests <request>` | Write access | The same, and tests in the way may change |
+| Comment `/undo` on a pull request | Write access | The list of its changes; `/undo 1` takes one back |
 | Comment `/review` on a pull request | Write access | Comments with suggestions you can accept |
 | Push to the default branch | Write access | The search index for later questions is updated |
 
@@ -133,6 +134,19 @@ per person. Set `ask_permission: write` to change that. Private repos are off un
 - If tests fail already, it repairs those that your request is about, in the code or in the test, whichever
   is wrong. It asks if that is unclear, and only lists the others.
 - Tests that are made while they run, for example in a loop, have to be changed by hand.
+
+`/undo` takes back what `/fix` and `/fix-tests` added. Nothing is deleted from the history, it is a new
+commit:
+
+- `/undo` alone lists the changes and changes nothing. `/undo 1` takes back the first one, `/undo 1 code`
+  or `/undo 1 tests` only a part of it. New tests that came together with the code count as tests.
+- All tests run first. If one would break, or if they cannot run, FixCrew shows it and waits for
+  `/undo confirm`. The answer only counts for the last result and as long as no new commit is added.
+- Git works out the undo without a model. Only if later commits changed the same lines, FixCrew names
+  them and the agents write those lines; the tests and the Critic check them. If other tests break or
+  there is no good result after 3 attempts, nothing is added.
+- An undo cannot be undone: write your `/fix` once more. It does not count as one of the fixes of the day.
+- An older workflow file does not react to `/undo`. `fixcrew init` updates it.
 
 If an issue already has an open pull request from FixCrew, the label `ai-fix` does not start a second one.
 

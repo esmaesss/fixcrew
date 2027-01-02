@@ -13,7 +13,7 @@ from typing import Any, Protocol
 from fixcrew.language import Texts
 
 MARK = re.compile(r"<!-- fixcrew:working run=(\d*) lang=(tr|en) again=(\S+) -->")
-KIND = re.compile(r"<!-- fixcrew:(?:fix|ask|review|question) user=[^>]*-->")
+KIND = re.compile(r"<!-- fixcrew:(?:fix|ask|review|question|undo) user=[^>]*-->")
 # Longer than any job of our workflow may take. A fix updates its comment after every step.
 SURELY_OVER = timedelta(minutes=70)
 

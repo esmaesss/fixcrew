@@ -134,3 +134,22 @@ class LiveComment:
         with self._lock:
             self._over.set()
             self.edit(body)
+
+
+class UndoComment(LiveComment):
+    """Shows what `/undo` is doing: lines that stay, and the present step."""
+
+    notes = ""
+
+    def text(self) -> str:
+        t, seconds = self.t, int(time.monotonic() - self._started)
+        mark = f"<!-- fixcrew:undo user={self.user} -->"
+        title = t("### FixCrew geri almaya çalışıyor", "### FixCrew is working on the undo")
+        step = f"\n🔄 {self.stage}\n" if self.stage else ""
+        passed = f"<sub>{t('Geçen süre', 'Time so far')}: {seconds} s</sub>"
+        return f"{mark}\n{title}\n{self.notes}{step}\n{passed}"
+
+    def say(self, stage: str, note: str = "") -> None:
+        if note:
+            self.notes += f"\n{note}\n"
+        self.on_stage(stage)

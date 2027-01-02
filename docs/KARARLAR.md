@@ -269,3 +269,14 @@ FixCrew, GitHub issue'sundaki hatayı kanıtlayan, düzelten, test eden ve PR a�
 | K-150 | Ne zaman bakılır | Hesap, yeni testi kontrol eden adımdan önce verilir; her değişiklikte koddaki sayılar modele sorulmadan okunur. Kayma varsa Kodlayıcı düzeltir, düzelmezse PR'a hiçbir şey eklenmez. | Hata test kilitlenmeden düzelsin. |
 | K-151 | Yorum | Her tutarın koddaki karşılığı yazılır. Bulunamayan tutarda "sen kontrol et" denir, değişiklik yine eklenir. | Son kontrol insanda kalsın. |
 | K-152 | Süre | İstekte rakam yoksa bu adım çalışmaz. Tablo en fazla 90 saniye beklenir; gelmezse kontrol edilemediği yorumda yazar. | Yavaş model işi durdurmasın. |
+
+## Geri alma: `/undo` (K-153 ile K-158, 2027-01-02'de Esma'nın seçimi ve plan onayıyla)
+
+| No | Konu | Karar | Neden |
+|---|---|---|---|
+| K-153 | Başlatma ve seçim | PR'a `/undo` yazılır. Tek başına yalnızca numaralı liste gelir, istenen herhangi bir değişiklik numarayla seçilir. Numaralar değişmez. | Yalnızca son değişiklikle sınırlı kalmasın, yanlışlıkla geri alma olmasın. |
+| K-154 | Kod ve test | Değişikliğin tek numarası vardır: `/undo 1` ikisi, `/undo 1 kod` ya da `/undo 1 test` biri. Ayrım dosyaya göredir; kodla aynı commit'te gelen yeni test de testtir. | Hangisinin geri alınacağını kullanıcı seçsin. |
+| K-155 | Testler bozulursa | Önce bozulacak testler gösterilir, `/undo onayla` yazılırsa eklenir. Testler çalışamazsa da onay istenir. | Karar kullanıcıda kalsın. |
+| K-156 | Aynı satırlar sonradan değiştiyse | Kullanıcıya engel olan commit'ler yazılır, onay beklenmeden ajanlar birleştirmeyi dener (en çok 3 kez), sonunda ne çıkarıldığı ve ne korunduğu yazılır. Yalnızca kod ya da yalnızca test geri alınırken değişikliğin kendi testi bozulursa onay istenir. İkisi birlikte geri alınırken o testler de geçmelidir; bunlar ya da başka testler bozulursa eklenmez. | Kullanıcı elle uğraşmasın ama durumu bilsin. |
+| K-157 | Kapsam | Yalnızca `/fix` ve `/fix-tests` ile eklenenler. `ai-fix` PR'ının ilk düzeltmesi listede yoktur. Geri almanın geri alınması yoktur. | İlki için PR'ı kapatmak, ikincisi için yeniden `/fix` yazmak yeter. |
+| K-158 | Sınırlar | `/undo` günlük düzeltme hakkından düşmez. PR `main` ile çakışsa da çalışır. | Çoğu geri almada model çalışmaz; geri alma çakışmayı da bitirebilir. |

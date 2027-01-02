@@ -33,6 +33,7 @@ OLD_WORKFLOWS: frozenset[str] = frozenset(
         "9531c653c0faef75",
         "a37895eff60a4462",
         "5bed999093debffd",
+        "4c1656e1104fb0cb",
     }
 )
 BRANCHES = re.compile(r"^([ \t]+branches:).*$", re.M)

@@ -6,7 +6,7 @@ import re
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -77,8 +77,16 @@ def load_pull(
     )
 
 
-def why_not(t: Texts, pull: Pull, default_branch: str) -> str:
+def why_not(t: Texts, pull: Pull, default_branch: str, *, undo: bool = False) -> str:
     """Why this pull request cannot be changed and what to do, or an empty string."""
+    command = "/undo" if undo else "/fix"
+    if pull.merged and undo:
+        return t(
+            "Bu PR zaten birleştirilmiş. Tamamını geri almak için PR'ın altındaki **Revert** "
+            "düğmesini kullanabilirsin.",
+            "This pull request is already merged. To take all of it back, you can use the button "
+            "**Revert** in the pull request.",
+        )
     if pull.merged:
         return t(
             "Bu PR zaten birleştirilmiş. Yeni bir değişiklik için bir issue aç ve `ai-fix` "
@@ -88,8 +96,8 @@ def why_not(t: Texts, pull: Pull, default_branch: str) -> str:
         )
     if not pull.is_open:
         return t(
-            "Bu PR kapalı. Önce yeniden aç, sonra `/fix` isteğini tekrar yaz.",
-            "This pull request is closed. Open it again, then write your `/fix` once more.",
+            f"Bu PR kapalı. Önce yeniden aç, sonra `{command}` yorumunu tekrar yaz.",
+            f"This pull request is closed. Open it again, then write your `{command}` once more.",
         )
     if not pull.from_here:
         return t(
@@ -105,7 +113,7 @@ def why_not(t: Texts, pull: Pull, default_branch: str) -> str:
             f"The branch of this pull request is `{default_branch}`, the main branch of the repo. "
             "FixCrew never writes there. Ask in a pull request from another branch.",
         )
-    if pull.mergeable is False:
+    if pull.mergeable is False and not undo:  # Taking a change back may even end the conflict.
         return t(
             f"Bu PR `{pull.base}` ile çakışıyor: ikisi de aynı satırları değiştirmiş. Önce PR'ın "
             "altındaki **Resolve conflicts** düğmesiyle çakışmayı çöz, sonra `/fix` isteğini "
@@ -197,14 +205,23 @@ def _git(repo: Path, *arguments: str, token: str = "") -> None:
         raise GitError(f"git {arguments[0]} failed: {done.stderr.strip()[-300:]}")
 
 
+def fetch(repo: Path, name: str, commits: Iterable[str], token: str) -> None:
+    """Get those commits that are not here yet, each without its history."""
+    missing = []
+    for commit in dict.fromkeys(commits):
+        try:
+            _git(repo, "cat-file", "-e", f"{commit}^{{commit}}")
+        except GitError:
+            missing.append(commit)
+    if missing:
+        server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+        _git(repo, "fetch", "--quiet", "--depth=1", f"{server}/{name}", *missing, token=token)
+
+
 @contextmanager
 def code_of(repo: Path, name: str, commit: str, token: str) -> Iterator[Path]:
     """The files of one commit. `repo` itself, with the settings that count, stays as it is."""
-    try:
-        _git(repo, "cat-file", "-e", f"{commit}^{{commit}}")
-    except GitError:
-        server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
-        _git(repo, "fetch", "--quiet", "--depth=1", f"{server}/{name}", commit, token=token)
+    fetch(repo, name, [commit], token)
     with tempfile.TemporaryDirectory(prefix="fixcrew-") as folder:
         place = Path(folder) / "repo"
         _git(repo, "worktree", "add", "--quiet", "--detach", str(place), commit)

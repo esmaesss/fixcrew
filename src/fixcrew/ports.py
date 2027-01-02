@@ -11,12 +11,15 @@ from fixcrew.models import (
     CoderMemory,
     Comparison,
     Conflict,
+    Effect,
     FileEdit,
     Investigation,
     Issue,
     Patch,
     Plan,
     Review,
+    Undo,
+    UndoneLines,
 )
 
 
@@ -88,6 +91,16 @@ class Agents(Protocol):
         """Judge the edits. The Coder's explanation is withheld so it cannot persuade."""
         ...
 
+    def take_back(self, undo: Undo, complaint: str) -> Reply[UndoneLines]:
+        """Write the lines of every clash without the change that is taken back."""
+        ...
+
+    def check_undo(
+        self, undo: Undo, lines: UndoneLines, edits: list[FileEdit]
+    ) -> Reply[CheckResult]:
+        """Say whether only that change is gone and everything later is still there."""
+        ...
+
 
 class Sandbox(Protocol):
     """Runs the repo's code in isolation. Uses no AI model, so results cannot be made up."""
@@ -117,6 +130,10 @@ class Sandbox(Protocol):
         `must_pass` are tests that have to pass whatever they did before. `deleted` ones must be
         gone.
         """
+        ...
+
+    def effect(self, edits: list[FileEdit]) -> Effect:
+        """Run all tests with these edits and compare them with the results before."""
         ...
 
     def compare(self, test: FileEdit, edits: list[FileEdit]) -> Comparison:

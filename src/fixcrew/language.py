@@ -25,8 +25,9 @@ def clearly_turkish(text: str) -> bool:
 class Explanations:
     """The general rule in the prompts is easily overlooked between English code and prompts."""
 
-    def __init__(self, source: str) -> None:
-        self.turkish = clearly_turkish(source)
+    def __init__(self, source: str, *, turkish: bool = False) -> None:
+        """`turkish` if that is known already, also for a source that is too short to tell."""
+        self.turkish = turkish or clearly_turkish(source)
         self._east_asian = bool(EAST_ASIAN.search(source))
         self._warned = False
         self.reminder = (
