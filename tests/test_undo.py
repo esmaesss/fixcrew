@@ -421,6 +421,17 @@ def test_a_solved_clash_can_wait_for_an_answer(ask, server, branch):
     assert sent(server) == {CODE: fee(500, "PRICE")} and "Kept:** the name" in last(server)
 
 
+def test_the_old_test_must_pass_if_all_of_the_change_goes(ask, server, branch):
+    """The agents left the amount as it was. That the old test fails proves it."""
+    clashing(branch)
+    old = Effect(failing=[f"{TESTS}::tests.test_fee::test_fee_500"], passed=4)
+    written = Effect(failing=[f"{TESTS}::tests.test_fee::test_fee_600"], passed=4)
+    for effect in (old, written):
+        helpers = Helpers({1: "PRICE = 500\n"})
+        assert ask("/undo 1", effect=effect, helpers=helpers) == "Not taken back"
+        assert "test_fee" in helpers.complaints[1]
+
+
 @pytest.mark.parametrize("words", ["/undo 9", "/undo that one"])
 def test_unclear_words_change_nothing(ask, server, words):
     ask(words)

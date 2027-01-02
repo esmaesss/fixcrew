@@ -277,8 +277,11 @@ has taken back everything else already. Only the lines of each clash are left fo
 them in three versions: before <undone>, as <undone> wrote them, and as they are now.
 - Compare "before" with "written": that is what <undone> did, and it has to go.
 - Compare "written" with "now": that is what came later, and it has to stay.
-- Write what the lines would be if <undone> had never been made and the later commits had. If the
-  later commits replaced everything that <undone> wrote here, that is exactly "now".
+- Write what the lines would be if <undone> had never been made and the later commits had. One line
+  can hold both: if <undone> changed a value and a later commit renamed it, write the new name with
+  the value from "before".
+- Only if nothing that <undone> brought in is in "now" any more, such as its value, its name or its
+  condition, the answer is exactly "now".
 - Do nothing else: no improvements, no new comments about the undo.
 - Put the lines of each clash into text, with their full indentation. They take the place of the
   line <<< CLASH number >>> in the file, so do not repeat the lines around it. An empty text means
@@ -291,9 +294,10 @@ CHECK_UNDO_PROMPT = f"""You are Critic in a crew that changes an open pull reque
 back one earlier change, called <undone>. Later commits changed some of the same lines, so Coder
 had to write these lines. You see them before <undone>, as <undone> wrote them, as they are now,
 and as Coder left them.
-Approve if nothing that <undone> did is left in them and everything that came later is still
-there. If the later commits replaced everything that <undone> wrote, it is right that nothing
-changes.
+First name each value, name and condition that is in "written" but not in "before": that is what
+<undone> brought in. Approve if none of it is left, unless a later commit wrote it itself, and
+everything that came later is still there. It is right that nothing changes only if "now" has
+nothing of <undone> any more.
 Reject if the work of a later commit is lost, a part of <undone> is left, something was added that
 nobody asked for, or removed and kept do not describe it truthfully. Do not reject for taste, and
 not because a test of <undone> would fail: the person is asked about that.
@@ -549,6 +553,16 @@ def _repeats_neighbours(whole: str, clash: Clash, text: str) -> bool:
         if around and not known and new[end] == around[0]:
             return True
     return False
+
+
+def _numbers_left(clash: Clash, text: str) -> list[str]:
+    """Numbers that the undone change brought in and that are still there."""
+
+    def numbers(side: str) -> set[str]:
+        return {word for word in re.findall(r"\b\d[\d_.]*\b", side) if len(word) > 1}
+
+    brought = numbers(clash.written) - numbers(clash.before)
+    return sorted(brought & numbers(clash.now) & numbers(text))
 
 
 def _extra_rules(issue: Issue, investigation: Investigation) -> str:
@@ -1191,11 +1205,13 @@ class ModelAgents:
         return Reply(review, result.tokens)
 
     def take_back(self, undo: Undo, complaint: str) -> Reply[UndoneLines]:
-        language = Explanations(f"{undo.title} {undo.subject}")
+        language = Explanations(f"{undo.title} {undo.subject}", turkish=undo.turkish)
         box = Toolbox(self.index, self.client)
         texts: dict[int, str] = {}
+        asked_for_numbers = False
 
         def check(answer: SolvedClashes) -> None:
+            nonlocal asked_for_numbers
             numbers = [item.number for item in answer.clashes]
             if sorted(numbers) != [clash.number for clash in undo.clashes]:
                 raise Rejected(f"Hand in each of the {len(undo.clashes)} clashes exactly once")
@@ -1210,6 +1226,16 @@ class ModelAgents:
                         "the lines around it"
                     )
                 texts[clash.number] = text
+            left = [
+                number for clash in undo.clashes
+                for number in _numbers_left(clash, texts[clash.number])
+            ]  # fmt: skip
+            if left and not asked_for_numbers:  # Only once: a later commit may need it too.
+                asked_for_numbers = True
+                raise Rejected(
+                    f"{', '.join(left)} came in with <undone> and is still in your text. Take it "
+                    "back to what was there before, unless a later commit needs the same number"
+                )
             for path, whole in undo.files.items():
                 now = self.index.reader.text(path) if path in self.index.reader.files else ""
                 if problem := syntax_problem(path, _fill(whole, texts), now):
@@ -1248,7 +1274,7 @@ class ModelAgents:
             CHECK_UNDO_PROMPT,
             f"{_undo_text(undo, lines)}\n\nremoved: {lines.removed}\nkept: {lines.kept}\n\n"
             f"The files:\n{self._before_and_after(edits)[:60_000] or 'nothing changes'}"
-            + Explanations(f"{undo.title} {undo.subject}").reminder,
+            + Explanations(f"{undo.title} {undo.subject}", turkish=undo.turkish).reminder,
             UndoVerdict,
         )
         self._remember("critic", done.models)

@@ -1514,8 +1514,18 @@ class UndoJob:
         expected = set(deleted_tests(effect.gone, files, edits))
         return [*effect.failing, *(name for name in effect.gone if name not in expected)]
 
+    def _rest(self) -> set[Part]:
+        """What is left of the change after this undo."""
+        there = {part for part, paths in self.files.items() if paths}
+        return there - self.change.undone - set(self.parts)
+
     def _own(self, names: list[str]) -> list[str]:
-        return own_tests(names, self._merged(("tests",))) if names else []
+        """Tests that have to break, because only the code or only the test is taken back.
+
+        If nothing of the change is left, its tests are as before and must pass. If they do not, the
+        undo is wrong.
+        """
+        return own_tests(names, self._merged(("tests",))) if names and self._rest() else []
 
     def _decide(
         self,
@@ -1576,8 +1586,7 @@ class UndoJob:
             "To take it back anyway, write `/undo confirm`. If you do not want that, you do not "
             "have to do anything.",
         )
-        rest = {part for part, paths in self.files.items() if paths} - self.change.undone
-        if broken and rest - set(self.parts):
+        if broken and self._rest():
             how += " " + t(
                 f"Kodu ve testi birlikte geri almak için `/undo {number}` yaz.",
                 f"To take back the code and the tests together, write `/undo {number}`.",
@@ -1683,6 +1692,7 @@ class UndoJob:
             title=self.pull.title,
             subject=self.change.subject,
             later=titles,
+            turkish=t.turkish,
             clashes=[clash for file in files for clash in file.clashes],
             files={file.path: file.with_gaps() for file in files if file.clashes},
         )

@@ -582,6 +582,24 @@ def test_wrong_lines_for_a_clash_must_be_corrected(crew, bad, problem):
     assert problem in model.requests[-1][1][-1]["content"]
 
 
+def test_a_number_of_the_undone_change_is_questioned_once(crew):
+    undo = GAP.model_copy(deep=True)
+    clash = undo.clashes[0]
+    clash.before, clash.written, clash.now = "A = 500\n", "A = 600\n", "B = 600\n"
+    agents, model = crew(lines("B = 600"), lines("B = 500"))
+    assert agents.take_back(undo, "").value.texts == {1: "B = 500\n"}
+    assert "600 came in with" in model.requests[-1][1][-1]["content"]
+    agents, _ = crew(lines("B = 600"), lines("B = 600"))
+    assert agents.take_back(undo, "").value.texts == {1: "B = 600\n"}
+
+
+def test_short_turkish_titles_get_a_turkish_explanation(crew):
+    agents, model = crew(lines("B = 5"), lines("B = 5", removed="Kargo ücreti 6,00 değil artık"))
+    undo = GAP.model_copy(update={"subject": "Kargo 6,00 olsun", "turkish": True})
+    assert "Kargo" in agents.take_back(undo, "").value.removed
+    assert "not in Turkish" in model.requests[-1][1][-1]["content"]
+
+
 def test_no_line_may_be_left_in_a_clash(crew):
     agents, _ = crew(lines(""))
     assert agents.take_back(GAP, "").value.texts == {1: ""}

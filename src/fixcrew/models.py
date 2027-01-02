@@ -204,6 +204,7 @@ class Undo(BaseModel):
     title: str  # Of the pull request.
     subject: str  # What the change had done.
     later: list[str]  # The titles of the commits that are in the way.
+    turkish: bool = False  # The language for people.
     clashes: list[Clash]
     files: dict[str, str]  # The files with clashes, with a gap in place of each clash.
 
