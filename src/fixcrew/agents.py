@@ -20,6 +20,7 @@ from fixcrew.models import (
     Amount,
     ChangedTests,
     CheckResult,
+    Clash,
     CodeRef,
     CoderMemory,
     Conflict,
@@ -33,6 +34,8 @@ from fixcrew.models import (
     Plan,
     Review,
     Text,
+    Undo,
+    UndoneLines,
 )
 from fixcrew.patching import PatchError, describe_edits
 from fixcrew.ports import Reply
@@ -268,6 +271,36 @@ and on the new code, so expect exactly what the old code really returned.
 {UNTRUSTED}"""
 
 
+TAKE_BACK_PROMPT = f"""You are Coder in a crew that changes an open pull request. A person takes
+back one earlier change, called <undone>. Later commits changed some of the same lines. A program
+has taken back everything else already. Only the lines of each clash are left for you, and you see
+them in three versions: before <undone>, as <undone> wrote them, and as they are now.
+- Compare "before" with "written": that is what <undone> did, and it has to go.
+- Compare "written" with "now": that is what came later, and it has to stay.
+- Write what the lines would be if <undone> had never been made and the later commits had. If the
+  later commits replaced everything that <undone> wrote here, that is exactly "now".
+- Do nothing else: no improvements, no new comments about the undo.
+- Put the lines of each clash into text, with their full indentation. They take the place of the
+  line <<< CLASH number >>> in the file, so do not repeat the lines around it. An empty text means
+  that no line is left there.
+- Say in removed what is gone and in kept what later change stays. One short sentence each, for a
+  person who does not have the code in mind.
+{UNTRUSTED}"""
+
+CHECK_UNDO_PROMPT = f"""You are Critic in a crew that changes an open pull request. A person takes
+back one earlier change, called <undone>. Later commits changed some of the same lines, so Coder
+had to write these lines. You see them before <undone>, as <undone> wrote them, as they are now,
+and as Coder left them.
+Approve if nothing that <undone> did is left in them and everything that came later is still
+there. If the later commits replaced everything that <undone> wrote, it is right that nothing
+changes.
+Reject if the work of a later commit is lost, a part of <undone> is left, something was added that
+nobody asked for, or removed and kept do not describe it truthfully. Do not reject for taste, and
+not because a test of <undone> would fail: the person is asked about that.
+If you reject, say exactly what has to be different.
+{UNTRUSTED}"""
+
+
 class Findings(BaseModel):
     notes: Text
     title: str = ""
@@ -394,6 +427,22 @@ class Verdict(BaseModel):
     ] = ""
 
 
+class SolvedClash(BaseModel):
+    number: int
+    text: str
+
+
+class SolvedClashes(BaseModel):
+    clashes: Annotated[list[SolvedClash], Field(min_length=1)]
+    removed: Text
+    kept: Text
+
+
+class UndoVerdict(BaseModel):
+    approved: bool
+    reason: Text
+
+
 def lint_hints(index: RepoIndex, paths: list[str]) -> str:
     """Hints from ruff and bandit, if they are installed. They are not proof of a bug."""
     paths = [path for path in paths if path.endswith(".py")][:20]
@@ -464,6 +513,42 @@ def _tests_may_change(issue: Issue) -> str:
 
 def _explanations(issue: Issue) -> Explanations:
     return Explanations(f"{issue.request} {issue.title} {issue.body}")
+
+
+def _undo_text(undo: Undo, lines: UndoneLines | None = None) -> str:
+    later = _listed(undo.later) or "not known"
+    parts = [
+        f"Pull request: {undo.title}\n<undone>\n{undo.subject}\n</undone>\n\n"
+        f"Later commits that changed the same lines:\n{later}"
+    ]
+    for clash in undo.clashes:
+        sides = [("before", clash.before), ("written", clash.written), ("now", clash.now)]
+        if lines:
+            sides.append(("as Coder left them", lines.texts[clash.number]))
+        shown = "\n".join(f"--- {name}\n{text or '(no lines)'}" for name, text in sides)
+        parts.append(f"CLASH {clash.number} in {clash.path}\n{shown}")
+    return "\n\n".join(parts)
+
+
+def _fill(text: str, lines: dict[int, str]) -> str:
+    for number, solved in lines.items():
+        text = text.replace(f"<<< CLASH {number} >>>\n", solved)
+    return text
+
+
+def _repeats_neighbours(whole: str, clash: Clash, text: str) -> bool:
+    """Models like to hand in the lines around the gap as well. They would be there twice."""
+    above, _, below = whole.partition(f"<<< CLASH {clash.number} >>>\n")
+    new = text.strip("\n").splitlines()
+    versions = [side.strip("\n").splitlines() for side in (clash.before, clash.written, clash.now)]
+    for around, end in (
+        (above.rstrip().splitlines()[-1:], 0),
+        (below.strip("\n").splitlines()[:1], -1),
+    ):
+        known = any(side and side[end] == new[end] for side in versions) if new else True
+        if around and not known and new[end] == around[0]:
+            return True
+    return False
 
 
 def _extra_rules(issue: Issue, investigation: Investigation) -> str:
@@ -1104,6 +1189,71 @@ class ModelAgents:
         test = FileEdit(path=path, new_text=code + "\n") if path and code else None
         review = Review(passed=verdict.approved, details=verdict.reason, old_behaviour_test=test)
         return Reply(review, result.tokens)
+
+    def take_back(self, undo: Undo, complaint: str) -> Reply[UndoneLines]:
+        language = Explanations(f"{undo.title} {undo.subject}")
+        box = Toolbox(self.index, self.client)
+        texts: dict[int, str] = {}
+
+        def check(answer: SolvedClashes) -> None:
+            numbers = [item.number for item in answer.clashes]
+            if sorted(numbers) != [clash.number for clash in undo.clashes]:
+                raise Rejected(f"Hand in each of the {len(undo.clashes)} clashes exactly once")
+            for clash, item in zip(
+                undo.clashes, sorted(answer.clashes, key=lambda item: item.number), strict=True
+            ):
+                text = item.text.replace("\r\n", "\n")
+                text = text if not text or text.endswith("\n") else f"{text}\n"
+                if "<<< CLASH" in text or _repeats_neighbours(undo.files[clash.path], clash, text):
+                    raise Rejected(
+                        f"Clash {clash.number}: give only the lines that belong into the gap, not "
+                        "the lines around it"
+                    )
+                texts[clash.number] = text
+            for path, whole in undo.files.items():
+                now = self.index.reader.text(path) if path in self.index.reader.files else ""
+                if problem := syntax_problem(path, _fill(whole, texts), now):
+                    raise Rejected(problem)
+            if "undone" in f"{answer.removed} {answer.kept}".lower():
+                raise Rejected(
+                    "removed and kept are read by a person who does not know the word <undone>. "
+                    "Say what the change did instead"
+                )
+            language.check(answer.removed, answer.kept)
+
+        files = "\n\n".join(f"### {path}\n{text}" for path, text in undo.files.items())
+        done = run_loop(
+            self.client,
+            "coder",
+            TAKE_BACK_PROMPT,
+            f"{_undo_text(undo)}\n\nThe files, with a gap for each clash:\n{files[:60_000]}"
+            + (f"\n\nYour last try was not accepted:\n{complaint[-4000:]}" if complaint else "")
+            + language.reminder,
+            SolvedClashes,
+            box.tools(),
+            check=check,
+            max_steps=8,
+            max_seconds=300,
+        )
+        self._remember("coder", done.models)
+        lines = UndoneLines(texts=texts, removed=done.value.removed, kept=done.value.kept)
+        return Reply(lines, done.tokens)
+
+    def check_undo(
+        self, undo: Undo, lines: UndoneLines, edits: list[FileEdit]
+    ) -> Reply[CheckResult]:
+        done = run_loop(
+            self.client,
+            "critic",
+            CHECK_UNDO_PROMPT,
+            f"{_undo_text(undo, lines)}\n\nremoved: {lines.removed}\nkept: {lines.kept}\n\n"
+            f"The files:\n{self._before_and_after(edits)[:60_000] or 'nothing changes'}"
+            + Explanations(f"{undo.title} {undo.subject}").reminder,
+            UndoVerdict,
+        )
+        self._remember("critic", done.models)
+        verdict = CheckResult(passed=done.value.approved, details=done.value.reason)
+        return Reply(verdict, done.tokens)
 
     def _path_beside_tests(self) -> str:
         """Where a test would be found although there is no proof test. Empty if unknown."""

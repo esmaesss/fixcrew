@@ -1,4 +1,4 @@
-"""Run FixCrew inside GitHub Actions: labels, `/ask`, `/review`, a live comment and pull requests.
+"""Run FixCrew inside GitHub Actions: commands, labels, a live comment and pull requests.
 
 There is no code here that merges or approves anything.
 """
@@ -12,7 +12,7 @@ import sqlite3
 import subprocess
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,10 +27,21 @@ from fixcrew.config import ConfigError, Settings, load_settings
 from fixcrew.crew import ApprovedPlan, CrewState, run_crew
 from fixcrew.index import RepoIndex, cache_folder
 from fixcrew.language import Texts, is_turkish
-from fixcrew.live import LiveComment
+from fixcrew.live import LiveComment, UndoComment
 from fixcrew.llm import ModelClient, load_keys
 from fixcrew.loop import Tool
-from fixcrew.models import ChangedTests, FileEdit, FixExplanation, Investigation, Issue, Plan
+from fixcrew.models import (
+    ChangedTests,
+    Effect,
+    FileEdit,
+    FixExplanation,
+    Investigation,
+    Issue,
+    Plan,
+    Undo,
+    UndoneLines,
+)
+from fixcrew.patching import PatchError, describe_edits
 from fixcrew.ports import ServiceError
 from fixcrew.pulls import (
     GitError,
@@ -39,6 +50,7 @@ from fixcrew.pulls import (
     as_issue,
     branch_path,
     code_of,
+    fetch,
     fix_request,
     load_pull,
     open_fix_of,
@@ -53,9 +65,32 @@ from fixcrew.questions import (
 )
 from fixcrew.reader import RepoReader
 from fixcrew.review import review_changes
-from fixcrew.runners import choose_runner
+from fixcrew.rules import check_patch
+from fixcrew.runners import RUNNERS, choose_runner
 from fixcrew.sandbox import DockerSandbox
 from fixcrew.testedits import locate
+from fixcrew.undo import (
+    MAX_LATER,
+    Change,
+    Command,
+    Merged,
+    Part,
+    Pending,
+    as_edits,
+    deleted_tests,
+    files_of,
+    find_changes,
+    in_the_way,
+    load_pending,
+    merge_all,
+    message_of,
+    own_tests,
+    part_names,
+    save_pending,
+    show_diff,
+    show_list,
+    undo_request,
+)
 from fixcrew.unfinished import close_unfinished, working_mark
 
 FIX_LABEL = "ai-fix"
@@ -73,6 +108,8 @@ MAX_COMMENT = 60_000
 MAX_NEW_PIECES = 60
 INDEX_SECONDS = 25 * 60  # The job in the workflow file may take 40 minutes.
 END_OF_ANSWER = "<!-- fixcrew:end -->"  # What follows was added by us and not by the model.
+TURKISH_UNDO = re.compile(r"/undo.*\b(kodu?|testi|testler\w*|onayl\w+|ve)\b", re.I)
+UNDO_ATTEMPTS = 3
 ONLY_READ = ("*Kod okunarak çıkarıldı, çalıştırılmadı.*", "*Worked out by reading, not run.*")
 
 
@@ -637,6 +674,8 @@ class ActionRun:
                 return self._guard(user, lambda s: self._ask(user, question, asked, s), asks=True)
             if asked_fix := fix_request(body):
                 return self._guard(user, lambda s: self._change(user, *asked_fix, s))
+            if undo := undo_request(body):
+                return self._guard(user, lambda s: self._undo(user, undo, s))
             if re.match(r"\s*/review(?!\S)", body):
                 return self._guard(user, lambda s: self._review(user, s))
         return "Nothing to do"
@@ -796,9 +835,12 @@ class ActionRun:
         user: str,
         again: str,
         settings: Settings,
-        work: Callable[[LiveComment], tuple[str, str]],
+        work: Callable[[Any], tuple[str, str]],
+        *,
+        comment: type[LiveComment] = LiveComment,
     ) -> str:
         """Run the crew behind one comment. `work` returns its final text and a line to log."""
+        undo = comment is UndoComment
         working = working_mark(t, again)
 
         def edit(text: str) -> None:
@@ -807,9 +849,9 @@ class ActionRun:
         def refresh(text: str) -> None:
             edit(text if live.over else f"{text}\n{working}")
 
-        live = LiveComment(t, user, refresh, ignore=(GitHubError, httpx.HTTPError))
+        live = comment(t, user, refresh, ignore=(GitHubError, httpx.HTTPError))
         status = self.github.comment(self.issue_number, f"{live.text()}\n{working}")
-        if self._rank_today(status, "fix") > settings.max_fixes_per_day:
+        if not undo and self._rank_today(status, "fix") > settings.max_fixes_per_day:
             text = t("Bugünkü düzeltme sınırı doldu.", "The limit of fixes for today is reached.")
             self.github.edit_comment(status, f"**FixCrew**: {text}")
             return "Stopped: daily limit"
@@ -822,7 +864,7 @@ class ActionRun:
             self.github.edit_comment(status, f"**FixCrew**: {text}")
             return "Stopped: daily limit"
 
-        mark = f"<!-- fixcrew:fix user={user} -->\n"
+        mark = f"<!-- fixcrew:{'undo' if undo else 'fix'} user={user} -->\n"
         with live:
             try:
                 body, line = work(live)
@@ -925,6 +967,134 @@ class ActionRun:
             return f"<!-- fixcrew:{kind} user={user} -->\n{body}", line
 
         return self._with_live_comment(t, user, command, settings, work)
+
+    def _undo(self, user: str, command: Command, settings: Settings) -> str:
+        """`/undo` lists the changes, `/undo 1` takes one back, `/undo confirm` allows that tests
+        break by it."""
+        words = f"{self.item['title']} {self.item['body'] or ''}"
+        said = self.event["comment"]["body"].strip().partition("\n")[0]
+        t = Texts(is_turkish(words) or bool(TURKISH_UNDO.match(said)))
+
+        def reply(text: str, line: str) -> str:
+            self.github.comment(self.issue_number, text)
+            return line
+
+        def stop(problem: str) -> str:
+            # After a choice that failed, `/undo confirm` must not mean an older question.
+            new = command.number or command.unknown
+            mark = f"<!-- fixcrew:undo user={user} -->\n" if new else ""
+            return reply(f"{mark}**FixCrew**: {problem}", "Stopped: /undo is not possible here")
+
+        if "pull_request" not in self.item:
+            return stop(
+                t(
+                    "`/undo` yalnızca bir PR'ın altında çalışır.",
+                    "`/undo` only works in a pull request.",
+                )
+            )
+        try:
+            pull = load_pull(self.github, self.issue_number, tries=1)
+            if problem := why_not(t, pull, self.event["repository"]["default_branch"], undo=True):
+                return stop(problem)
+            commits = self.github.pages(f"/pulls/{pull.number}/commits")
+            comments = self.github.pages(f"/issues/{pull.number}/comments")
+            if pull.head not in [item["sha"] for item in commits]:
+                return stop(
+                    t(
+                        "Bu PR'ın commit'lerinin tamamı okunamadı. Biraz sonra yeniden dene. "
+                        "PR'da 250'den fazla commit varsa `/undo` kullanılamaz.",
+                        "Not all commits of this pull request could be read. Try again in a "
+                        "moment. `/undo` cannot be used with more than 250 commits.",
+                    )
+                )
+            changes = find_changes(commits, BOT, pull.branch)
+            ends = [commit for item in changes for commit in (item.before, item.last)]
+            fetch(self.repo, self.github.repo, ends, self.github.token)
+            files = {item.number: files_of(self.repo, item) for item in changes}
+        except (GitHubError, GitError, httpx.HTTPError) as error:
+            return stop(t("Bu PR okunamadı: ", "This pull request could not be read: ")
+                        + safe(str(error)))  # fmt: skip
+
+        listed = safe(show_list(t, changes, files))
+        left = {
+            item.number: tuple(
+                part for part in files[item.number]
+                if files[item.number][part] and part not in item.undone
+            )
+            for item in changes
+        }  # fmt: skip
+        example = next((number for number, parts in left.items() if parts), 0)
+        if not example:
+            return stop(
+                t(
+                    "Bu PR'da geri alabileceğim bir değişiklik yok. Yalnızca `/fix` ve "
+                    "`/fix-tests` ile eklediklerimi geri alabilirim.",
+                    "There is nothing in this pull request that I can take back. I can only take "
+                    "back what I added for `/fix` and `/fix-tests`.",
+                )
+                + (f"\n\n{listed}" if listed else "")
+            )
+        how = t(
+            f"Geri almak için numarasını yaz, örneğin `/undo {example}`. Yalnızca bir kısmı için "
+            f"`/undo {example} kod` ya da `/undo {example} test` yaz.",
+            f"Write the number of the one to take back, for example `/undo {example}`. For a part "
+            f"of it write `/undo {example} code` or `/undo {example} tests`.",
+        )
+        title = t("FixCrew'un bu PR'daki değişiklikleri", "Changes by FixCrew in this pull request")
+        overview = f"### {title}\n{listed}\n\n{how}"
+        pending = None
+        if command.confirm:
+            pending = load_pending(comments, BOT)
+            if pending is None:
+                none = t("Onay bekleyen bir geri alma yok.", "No undo is waiting for your answer.")
+                return stop(f"{none}\n\n{overview}")
+            change = next((item for item in changes if item.first == pending.change), None)
+            if pending.head != pull.head or change is None:
+                return stop(
+                    t(
+                        "Sorumdan sonra bu PR'a yeni bir commit eklendi, o yüzden eski sonuç "
+                        "geçerli değil. Hiçbir şey değiştirmedim. Geri almayı yeniden iste.",
+                        "This pull request got a new commit after I asked, so the old result is no "
+                        "longer valid. I did not change anything. Please ask for the undo again.",
+                    )
+                    + f"\n\n{overview}"
+                )
+            parts = pending.parts
+        else:
+            if command.unknown:
+                note = t(
+                    "Neyi geri alacağımı anlayamadım, o yüzden hiçbir şey değiştirmedim.",
+                    "I did not understand what to take back, so I did not change anything.",
+                )
+                return stop(f"{note}\n\n{overview}")
+            if not command.number:
+                return reply(overview, "Listed")
+            change = next((item for item in changes if item.number == command.number), None)
+            if change is None:
+                note = t("Bu numarada bir değişiklik yok.", "There is no change with this number.")
+                return stop(f"{note}\n\n{overview}")
+            parts = command.parts or left[change.number]
+            if not parts or set(parts) - set(left[change.number]):
+                note = t(
+                    "Bunu geri alamam: bu kısım zaten geri alınmış ya da değişiklikte hiç yok.",
+                    "I cannot take this back: this part is taken back already, or the change "
+                    "never had it.",
+                )
+                return stop(f"{note}\n\n{overview}")
+
+        job = UndoJob(self, t, pull, change, parts, files[change.number], changes, settings)
+
+        def work(live: UndoComment) -> tuple[str, str]:
+            with code_of(self.repo, self.github.repo, pull.head, self.github.token) as repo:
+                body, waiting, line = (
+                    job.confirmed(repo, pending) if pending else job.run(repo, live)
+                )
+            saved = save_pending(waiting)
+            if not saved:
+                raise GitError("The result is too long to wait for an answer. Undo it by hand")
+            return f"<!-- fixcrew:undo user={user} -->\n{saved}\n{body}", line
+
+        return self._with_live_comment(t, user, "/undo", settings, work, comment=UndoComment)
 
     @staticmethod
     def _tests_fail(t: Texts, user: str, issue: Issue, names: list[str]) -> str:
@@ -1046,7 +1216,13 @@ class ActionRun:
         notes = self._notes(t, repo, pull)
         amounts = amounts_text(t, state)
         amounts += "\n\n" if amounts else ""
-        return f"{done_mark}### {title}\n{links}\n\n{notes}{amounts}{tests_text}{text}"
+        undo = ""
+        if _starts_undo(self.repo):
+            undo = t(
+                "\n\nBu değişikliği geri almak istersen `/undo` yaz.",
+                "\n\nTo take this change back, write `/undo`.",
+            )
+        return f"{done_mark}### {title}\n{links}\n\n{notes}{amounts}{tests_text}{text}{undo}"
 
     def _notes(self, t: Texts, repo: Path, pull: Pull) -> str:
         """What a person should know before merging."""
@@ -1276,6 +1452,317 @@ class ActionRun:
             {"words": {"type": "string"}},
             search,
         )
+
+
+class UndoJob:
+    """Take back one change. The results are a text, what waits for an answer, and a log line."""
+
+    def __init__(
+        self,
+        run: ActionRun,
+        t: Texts,
+        pull: Pull,
+        change: Change,
+        parts: tuple[Part, ...],
+        files: dict[Part, list[str]],
+        changes: list[Change],
+        settings: Settings,
+    ) -> None:
+        self.action, self.github, self.t, self.pull = run, run.github, t, pull
+        self.change, self.parts, self.files, self.settings = change, parts, files, settings
+        self.changes = changes
+        self.name = f"**{safe(change.subject)}** ({part_names(t, parts)})"
+
+    def _merged(self, parts: tuple[Part, ...]) -> list[Merged]:
+        paths = [path for part in parts for path in self.files[part]]
+        return merge_all(self.action.repo, self.change, paths, self.pull.head)
+
+    def run(self, repo: Path, live: UndoComment) -> tuple[str, Pending | None, str]:
+        t = self.t
+        files = self._merged(self.parts)
+        if any(file.clashes for file in files):
+            return self._with_agents(repo, live, files)
+        edits = as_edits(files, {})
+        if not edits:
+            return self._nothing_left("")
+        self._check_rules(repo, edits)
+        live.say(t("testler çalışıyor", "running the tests"))
+        effect: Effect | str
+        try:
+            runner = choose_runner(repo, self.settings)
+            with self.action.make_sandbox(repo, runner=runner) as sandbox:
+                effect = sandbox.effect(edits)
+        except ServiceError as error:
+            effect = str(error)
+        return self._decide(
+            repo, files, edits, effect, UndoneLines(texts={}, removed="-", kept="-")
+        )
+
+    def _check_rules(self, repo: Path, edits: list[FileEdit]) -> None:
+        """The size does not matter here, but no undo may touch protected files."""
+        any_size = {"max_files": 10**6, "max_changed_lines": 10**9}
+        try:
+            changes = describe_edits(repo, edits)
+        except PatchError as error:
+            raise GitError(str(error)) from error
+        settings = self.settings.model_copy(update=any_size)
+        if problems := check_patch(changes, settings, may_edit_tests=True):
+            raise GitError("; ".join(problems))
+
+    def _broken(self, effect: Effect, files: list[Merged], edits: list[FileEdit]) -> list[str]:
+        """Without the tests that are gone because the change was taken back."""
+        expected = set(deleted_tests(effect.gone, files, edits))
+        return [*effect.failing, *(name for name in effect.gone if name not in expected)]
+
+    def _own(self, names: list[str]) -> list[str]:
+        return own_tests(names, self._merged(("tests",))) if names else []
+
+    def _decide(
+        self,
+        repo: Path,
+        files: list[Merged],
+        edits: list[FileEdit],
+        effect: Effect | str,
+        lines: UndoneLines,
+        above: str = "",
+    ) -> tuple[str, Pending | None, str]:
+        """Add it if no test breaks, otherwise ask."""
+        t, number = self.t, self.change.number
+        problem, broken = "", []
+        if isinstance(effect, str):
+            problem = effect
+        elif not effect.finished:
+            problem = effect.details
+        elif not (effect.passed or effect.failing or effect.still_failing or effect.gone):
+            problem = t("Hiç test bulunamadı.", "No tests were found.")
+        else:
+            broken = self._broken(effect, files, edits)
+        if not problem and not broken:
+            assert isinstance(effect, Effect)
+            tests = t(
+                f"Testleri çalıştırdım: {effect.passed} test geçti, yeni bozulan yok.",
+                f"I ran the tests: {effect.passed} passed, and none is newly broken.",
+            )
+            if effect.still_failing:
+                tests += " " + t(
+                    "Şu testler önceden de geçmiyordu:", "These tests failed before as well:"
+                )
+                tests += f"\n{_names_of(t, effect.still_failing)}"
+            return self._add(repo, edits, f"{above}{tests}")
+        pending = Pending(
+            change=self.change.first, parts=self.parts, head=self.pull.head,
+            solutions=lines.texts, removed=lines.removed, kept=lines.kept,
+        )  # fmt: skip
+        title = t("Geri almadan önce onayın gerekiyor", "I need your answer before the undo")
+        text = t("Hiçbir şey değiştirmedim.", "I did not change anything.")
+        if problem:
+            why = t(
+                f"Testler çalıştırılamadığı için {self.name} geri alınırsa bir şeyin bozulup "
+                "bozulmayacağını bilmiyorum.",
+                f"The tests could not be run, so I do not know whether something breaks if "
+                f"{self.name} is taken back.",
+            )
+            short = problem.strip()[-600:].replace("```", "``").replace("<!--", "&lt;!--")
+            text += f" {why}\n\n```\n{short}\n```"
+        else:
+            why = t(
+                f"{self.name} geri alınırsa şu testler artık geçmez:",
+                f"If {self.name} is taken back, these tests will no longer pass:",
+            )
+            text += f" {why}\n{_names_of(t, broken, self._own(broken))}"
+        how = t(
+            "Yine de geri alayım istiyorsan `/undo onayla` yaz. İstemiyorsan bir şey yapman "
+            "gerekmez.",
+            "To take it back anyway, write `/undo confirm`. If you do not want that, you do not "
+            "have to do anything.",
+        )
+        rest = {part for part, paths in self.files.items() if paths} - self.change.undone
+        if broken and rest - set(self.parts):
+            how += " " + t(
+                f"Kodu ve testi birlikte geri almak için `/undo {number}` yaz.",
+                f"To take back the code and the tests together, write `/undo {number}`.",
+            )
+        seen = t("Geri alınca değişecek satırlar", "Lines that the undo changes")
+        diff = f"<details><summary>{seen}</summary>\n\n{show_diff(files, edits)}\n\n</details>"
+        return f"### {title}\n{above}{text}\n\n{how}\n\n{diff}", pending, "Waiting for an answer"
+
+    def _add(self, repo: Path, edits: list[FileEdit], text: str) -> tuple[str, None, str]:
+        t = self.t
+        step = (edits, message_of(self.change, self.parts))
+        try:
+            (commit,) = self.github.add_commits(repo, self.pull, [step])
+        except Moved:
+            title = t("Geri alınmadı", "Nothing was taken back")
+            why = t(
+                "Ben çalışırken bu PR'a yeni bir commit eklendi ya da PR kapatıldı. Kimsenin işi "
+                "kaybolmasın diye hiçbir şey yazmadım. Hâlâ istiyorsan `/undo` yorumunu yeniden "
+                "yaz.",
+                "While I worked, this pull request got a new commit or was closed. I wrote "
+                "nothing, so that no work is lost. If you still want it, write your `/undo` once "
+                "more.",
+            )
+            return f"### {title}\n{why}", None, "Stopped: the pull request moved"
+        title = t("Geri alındı", "Taken back")
+        see = t("Geri alan commit'i gör", "See the commit that takes it back")
+        page = f"https://github.com/{self.github.repo}/pull/{self.pull.number}/commits/{commit}"
+        notes = self.action._notes(t, repo, self.pull)
+        body = f"### {title}\n{self.name}\n\n[{see}]({page})\n\n{notes}{text}"
+        return body, None, "Taken back"
+
+    def _nothing_left(self, above: str) -> tuple[str, None, str]:
+        t = self.t
+        title = t("Geri alınacak bir şey kalmamış", "Nothing is left to take back")
+        why = t(
+            f"{self.name}: bu değişikliğin yazdığı satırların yerine sonradan başka satırlar "
+            "gelmiş. Hiçbir şey değiştirmedim.",
+            f"{self.name}: later commits have replaced every line of this change. I did not change "
+            "anything.",
+        )
+        return f"### {title}\n{above}{why}", None, "Nothing left"
+
+    def confirmed(self, repo: Path, pending: Pending) -> tuple[str, None, str]:
+        """Exactly what was shown. The branch has not moved, so nothing has to be run again."""
+        t = self.t
+        files = self._merged(self.parts)
+        if {clash.number for file in files for clash in file.clashes} != set(pending.solutions):
+            raise GitError("The saved undo does not fit the code. Ask for the undo again")
+        edits = as_edits(files, pending.solutions)
+        self._check_rules(repo, edits)
+        text = t(
+            "Onayınla geri aldım. Testlerin durumu, onayını istediğim yorumda yazıyor.",
+            "Taken back as you confirmed. The comment in which I asked you says how the tests are.",
+        )
+        if pending.solutions:
+            text = f"{self._about(pending.removed, pending.kept)}{text}"
+        return self._add(repo, edits, text)
+
+    def _about(self, removed: str, kept: str) -> str:
+        t = self.t
+        return (
+            f"- **{t('Çıkarılan', 'Removed')}:** {safe(removed)}\n"
+            f"- **{t('Korunan', 'Kept')}:** {safe(kept)}\n\n"
+        )
+
+    def _blockers(self, files: list[Merged]) -> tuple[list[str], str, list[int]]:
+        """Titles for the agents, a sentence for the person, and the numbers of our own changes."""
+        t, later = self.t, self.change.later
+        fetch(
+            self.action.repo, self.github.repo,
+            [commit for commit, _ in later[:MAX_LATER]], self.github.token,
+        )  # fmt: skip
+        found = in_the_way(self.action.repo, self.change, files)
+        ours = [
+            change.number
+            for change in self.changes
+            if {change.first, change.last} & {commit for commit, _ in found}
+        ]
+        text = t(
+            f"{self.name} ile aynı satırlar sonradan yeniden değişmiş, o yüzden kendiliğinden geri "
+            "alınamıyor.",
+            f"The same lines as in {self.name} were changed again later, so it cannot be taken "
+            "back automatically.",
+        )
+        if found:
+            page = f"https://github.com/{self.github.repo}/commit"
+            names = [f"- {safe(title)} ([`{sha[:7]}`]({page}/{sha}))" for sha, title in found[:10]]
+            text += f"\n\n{t('Engel olan', 'In the way')}:\n" + "\n".join(names)
+        return [title for _, title in found], text, ours
+
+    def _with_agents(
+        self, repo: Path, live: UndoComment, files: list[Merged]
+    ) -> tuple[str, Pending | None, str]:
+        t = self.t
+        titles, note, ours = self._blockers(files)
+        writing = t("ajanlar satırları birleştiriyor", "the agents are merging the lines")
+        plan = t(
+            "Ajanlar bu değişikliği çıkarıp sonrakileri korumayı deniyor.",
+            "The agents try to remove this change and to keep what came later.",
+        )
+        live.say(writing, f"{note}\n\n{plan}")
+        undo = Undo(
+            title=self.pull.title,
+            subject=self.change.subject,
+            later=titles,
+            clashes=[clash for file in files for clash in file.clashes],
+            files={file.path: file.with_gaps() for file in files if file.clashes},
+        )
+        try:
+            runner = choose_runner(repo, self.settings)
+        except ServiceError:
+            runner = RUNNERS["pytest"]  # The agents do not need it here. The tests will say so.
+        index = self.action._open_index(repo)
+        agents = self.action.make_agents(
+            index, self.action._client, self.settings, runner=runner, on_use=lambda *_: None
+        )
+        complaint = reason = ""
+        try:
+            box = self.action.make_sandbox(repo, runner=runner)
+            with box as sandbox, ThreadPoolExecutor(1) as pool:
+                for attempt in range(UNDO_ATTEMPTS):
+                    if attempt:
+                        live.say(f"{writing} ({attempt + 1}/{UNDO_ATTEMPTS})")
+                    lines = agents.take_back(undo, complaint).value
+                    edits = as_edits(files, lines.texts)
+                    if edits:
+                        self._check_rules(repo, edits)
+                    live.say(t("sonuç kontrol ediliyor", "checking the result"))
+                    tests = pool.submit(_effect, sandbox, edits) if edits else None
+                    verdict = agents.check_undo(undo, lines, edits).value
+                    effect = tests.result() if tests else ""
+                    if not verdict.passed:
+                        reason, complaint = safe(verdict.details), verdict.details
+                        continue
+                    about = f"{note}\n\n{self._about(lines.removed, lines.kept)}"
+                    if not edits:
+                        return self._nothing_left(f"{note}\n\n")
+                    if isinstance(effect, Effect) and effect.finished:
+                        broken = self._broken(effect, files, edits)
+                        others = set(broken) - set(self._own(broken))
+                        if others:
+                            reason = t("Şu testler bozuldu:", "These tests broke:")
+                            reason += f"\n{_names_of(t, sorted(others))}"
+                            complaint = f"Tests broke: {sorted(others)[:20]}\n{effect.details}"
+                            continue
+                    return self._decide(repo, files, edits, effect, lines, about)
+        finally:
+            index.close()
+        title = t("Geri alınmadı", "Nothing was taken back")
+        text = t(
+            f"{UNDO_ATTEMPTS} denemede güvenli bir sonuç çıkmadı. Hiçbir şey değiştirmedim. Son "
+            "denemede sorun şuydu:",
+            f"{UNDO_ATTEMPTS} attempts gave no safe result. I did not change anything. The problem "
+            "with the last one was:",
+        )
+        how = t(
+            "İstersen önce engel olan değişikliği geri al",
+            "You can take back what is in the way first",
+        )
+        steps = " ".join(f"`/undo {number}`" for number in ours)
+        hint = f"\n\n{how}: {steps}" if ours else ""
+        return f"### {title}\n{note}\n\n{text}\n\n{reason}{hint}", None, "Not taken back"
+
+
+def _starts_undo(repo: Path) -> bool:
+    """A workflow file from before `/undo` would not react to it, so nobody is told about it."""
+    folder = repo / ".github" / "workflows"
+    files = [*folder.glob("*.yml"), *folder.glob("*.yaml")]
+    return any("'/undo'" in file.read_text("utf-8", "replace") for file in files)
+
+
+def _names_of(t: Texts, names: Collection[str], own: Collection[str] = ()) -> str:
+    """Up to 20 tests. `own` are those that the change itself has written."""
+    note = t("bu değişikliğin kendi testi", "a test of this change")
+    lines = [f"- `{name}`" + (f" ({note})" if name in own else "") for name in list(names)[:20]]
+    if (more := len(names) - 20) > 0:
+        lines.append(t(f"- ve {more} test daha", f"- and {more} more"))
+    return "\n".join(lines)
+
+
+def _effect(sandbox: Any, edits: list[FileEdit]) -> Effect | str:
+    try:
+        return sandbox.effect(edits)
+    except ServiceError as error:
+        return str(error)
 
 
 def run_action(*, finish: bool = False) -> int:

@@ -8,7 +8,7 @@ Her gereksinimin yanında dayandığı karar (K-xx) yazar.
 
 | Sürüm | Değişiklik |
 |---|---|
-| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-152, FR-67 ile FR-120). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
+| 0.10 | PR yorumuyla düzeltmenin ayrıntıları, sağlamlık işleri ve "bitti" ölçütü, uygulama ve konumlandırma (K-72 ile K-158, FR-67 ile FR-125). Yalnızca `init`, `doctor`, eski davranış kontrolü, `/ask` ile açılan issue ve Rehber'in yeni kuralları kodlandı |
 | 0.9 | PR incelemesi etiket yerine `/review` yorumuyla başlar (FR-39, K-70); açıklamaların issue'nun dilinde yazılması kodla denetlenir (K-71) |
 | 0.8 | Yedek modeller, kota, model ayarı, yerel izin, PR inceleme tetiği, karakterler (K-60..K-69, FR-65, FR-66); v1.1 (JavaScript ve TypeScript) ile v2.0'ın PR inceleme, web paneli ve test izni maddeleri kodlandı. Kalan: PR yorumuyla düzeltme |
 | 0.7 | Uzman sınırları, proje haritası, sohbet dilleri, güvenliği ve hafızası (K-54 ile K-59); kanıt testinin gerçekten çalıştırılması (FR-07) |
@@ -182,7 +182,7 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-65** Panel ve komut satırı, koddan parçaları modellere göndermeden önce repo başına bir kez izin alır. Günlük sınırlar yerelde uygulanmaz. (K-63, K-64)
 - **FR-66** Panel her ajanı mesleğine uygun, özgün bir karakterle ve o anki durumuyla gösterir. (K-65)
 
-### 3.12 PR yorumuyla düzeltme ve yönlendirme (`/fix`, `/fix-tests` ve numaralı sorular kodlandı; geri alma, çakışma çözümü ve öneriler sırada)
+### 3.12 PR yorumuyla düzeltme ve yönlendirme (`/fix`, `/fix-tests`, numaralı sorular ve `/undo` kodlandı; çakışma çözümü ve öneriler sırada)
 - **FR-67** Yazma yetkili birinin, repodaki açık bir PR'a yazdığı `/fix <istek>` yorumu düzeltmeyi başlatır; fork PR'larında çalışmaz. (K-72, K-73)
 - **FR-68** Davranışı değiştiren istekte önce başarısız olan bir test yazılır; yazılamazsa commit atılmaz. Diğer isteklerde mevcut testler geçmelidir. (K-74, K-75)
 - **FR-69** Başarılı çalışma dala tek bir yeni commit ekler. Dal bu arada değiştiyse hiçbir şey yazılmaz. (K-76)
@@ -220,6 +220,11 @@ Kanıtlanmamış hatada akış PR yerine taslak PR ile biter. Token veya süre l
 - **FR-119** İstekteki tutarlar değişiklikte yanlış birimle yazılmışsa (ör. 150,00 için `150_000` kuruş) değişiklik PR'a eklenmez. (K-148, K-149, K-150)
 - **FR-120** Sonuç yorumunda her tutarın koddaki karşılığı ya da kontrol edilemediği yazar. (K-151, K-152)
 - **FR-79** Her `/fix` sonucu, revert commit'iyle geri alınabilir. (K-94)
+- **FR-121** `/undo` tek başına, FixCrew'un bu PR'daki değişikliklerini sabit numaralarla listeler ve hiçbir şey değiştirmez. (K-153)
+- **FR-122** `/undo 1` değişikliği, `/undo 1 kod` ve `/undo 1 test` yalnızca o kısmı geri alır. Anlaşılmayan yorumda tahmin edilmez, liste gösterilir. (K-153, K-154)
+- **FR-123** Geri almadan önce bütün testler çalışır. Yeni bozulan test varsa ya da testler çalışamazsa hiçbir şey eklenmez, `/undo onayla` beklenir. (K-155)
+- **FR-124** Onay yalnızca son sonuç için ve PR'a yeni commit gelmediyse geçerlidir; gösterilen değişikliğin aynısı eklenir. (K-155)
+- **FR-125** Aynı satırlar sonradan değiştiyse engel olan commit'ler yorumda yazılır, ajanlar yalnızca o satırları birleştirir. Başka bir test bozulursa ya da 3 denemede sonuç çıkmazsa hiçbir şey eklenmez. (K-156)
 - **FR-80** Çakışma çözümü testlerden geçerse PR'ın dalına eklenir; taraflar çelişiyorsa kullanıcıya sorulur. (K-95)
 
 - **FR-85** `fixcrew doctor` kurulumu yalnızca okuyarak denetler; her sorun için çözüm yazar. (K-102)

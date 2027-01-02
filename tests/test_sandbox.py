@@ -265,3 +265,24 @@ def test_named_tests_must_pass_or_be_gone(docker, tmp_path):
         assert not box.run_tests(None, changed(good), **names).passed
         skipped = "import pytest\n\n\n@pytest.mark.skip\n" + good
         assert "must pass" in box.run_tests(None, changed(skipped), must_pass=[x]).details
+
+
+@pytest.mark.docker
+def test_the_effect_of_an_undo(docker, tmp_path):
+    tests = [("x", 1), ("y", 1), ("z", 0)]
+    old = "".join(f"def test_{name}():\n    assert {value}\n\n\n" for name, value in tests)
+    (tmp_path / "test_a.py").write_text(old)
+
+    def effect(text):
+        return box.effect([FileEdit(path="test_a.py", new_text=text)])
+
+    with DockerSandbox(tmp_path) as box:
+        same = effect(old + "\n")
+        assert (same.passed, same.failing, same.gone) == (2, [], [])
+        assert same.still_failing == ["test_a.py::test_z"]
+        # A test that comes back under its old name counts too, although it did not run before.
+        new = effect(old.replace("test_y", "test_old").replace("assert 1", "assert 0"))
+        assert new.failing == ["test_a.py::test_x", "test_a.py::test_old"]
+        assert new.gone == ["test_a.py::test_y"]
+        broken = effect("import missing\n" + old)
+        assert broken.failing and set(broken.gone) == {"test_a.py::test_x", "test_a.py::test_y"}

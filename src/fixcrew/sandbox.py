@@ -20,7 +20,7 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Self
 
-from fixcrew.models import CheckResult, Comparison, FileEdit
+from fixcrew.models import CheckResult, Comparison, Effect, FileEdit
 from fixcrew.patching import describe_edits
 from fixcrew.ports import ServiceError
 from fixcrew.rules import SECRET_FILES, matches
@@ -306,6 +306,25 @@ class DockerSandbox:
                 broken=broken,
             )
         return CheckResult(passed=True, details=output)
+
+    def effect(self, edits: list[FileEdit]) -> Effect:
+        baseline = self.baseline()
+        results, output = self._test(edits)
+        if results is None:
+            return Effect(finished=False, details=output)
+        bad = ("failed", "error")
+        failing = [name for name, result in results.items() if result in bad]
+        return Effect(
+            failing=[name for name in failing if baseline.get(name) not in bad],
+            gone=[
+                name
+                for name, result in baseline.items()
+                if result == "passed" and results.get(name, "skipped") == "skipped"
+            ],
+            still_failing=[name for name in failing if baseline.get(name) in bad],
+            passed=list(results.values()).count("passed"),
+            details=output,
+        )
 
     def compare(self, test: FileEdit, edits: list[FileEdit]) -> Comparison:
         before, _ = self._test([test], only=test.path)
