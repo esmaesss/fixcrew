@@ -10,12 +10,14 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field
 
+from fixcrew.amounts import facts, trusted, unit_missing
 from fixcrew.config import Settings
 from fixcrew.index import RepoIndex
 from fixcrew.language import Explanations
 from fixcrew.llm import ModelClient
 from fixcrew.loop import Rejected, Toolbox, run_loop
 from fixcrew.models import (
+    Amount,
     ChangedTests,
     CheckResult,
     CodeRef,
@@ -152,10 +154,21 @@ Go through every test function that failed or stopped with an error. It must fai
 request is not done yet. It is a mistake of the test if it
 - expects a wrong number: work out each expected value step by step from the code, with all that the
   code adds or takes off, as it will be after the change and nothing else,
+- writes an amount in the wrong unit: compare its numbers with the units from the program,
 - uses something that does not exist or cannot be done, so that it would fail after the change too,
 - tests more than the request says.
 A test function that passes already is fine. At least one must fail.
 If the test is right, set correct to true. Otherwise give the complete corrected file.
+{UNTRUSTED}"""
+
+AMOUNTS_PROMPT = f"""A program checks whether a change writes the amounts of <request> into the code
+in the right unit. Help it: list every amount of the request, such as money, percentages, times,
+sizes and counts. Leave out line numbers, version numbers and numbers that belong to a name.
+For each amount also find an example in the code below: a number of the same kind that is already
+there (known_in_code, copied exactly) and what it means to people (known, in digits and with the
+same unit as asked, such as 30 minutes for 1_800 or 20 percent for 0.2). Take the meaning from
+comments, names, tests or texts on the page. Leave both empty if nothing shows it. Do not calculate
+anything and do not guess.
 {UNTRUSTED}"""
 
 IN_THE_WAY_PROMPT = f"""You are Detective in a crew that changes an open pull request. The change
@@ -323,6 +336,10 @@ class ProofCheck(BaseModel):
     corrected_code: Annotated[str, Field(description="The whole test file, or empty")] = ""
 
 
+class Amounts(BaseModel):
+    amounts: list[Amount] = []
+
+
 class InTheWay(BaseModel):
     reason: Annotated[Text, Field(description="What each failing test expects and why, first")]
     in_the_way: bool
@@ -464,7 +481,7 @@ def _diagnosis_text(investigation: Investigation) -> str:
     if investigation.proof_test:
         proof = investigation.proof_test
         parts.append(f"Proof test {proof.path} (fails now, must pass):\n{proof.new_text}")
-    return "\n".join(parts)
+    return "\n".join(parts) + facts(investigation.amounts or [])
 
 
 def _memory_text(memory: CoderMemory) -> str:
@@ -716,13 +733,18 @@ class ModelAgents:
         )
         return Reply(value, clear.tokens + result.tokens)
 
+    @staticmethod
+    def _evidence_paths(investigation: Investigation, more: Iterable[str] = ()) -> list[str]:
+        if not investigation.diagnosis:
+            return []
+        evidence = [ref.path for ref in investigation.diagnosis.evidence]
+        return list(dict.fromkeys([*evidence, *more]))
+
     def _evidence_files(self, investigation: Investigation, more: Iterable[str] = ()) -> str:
         code = []
-        if investigation.diagnosis:
-            evidence = [ref.path for ref in investigation.diagnosis.evidence]
-            for path in dict.fromkeys([*evidence, *more]):
-                lines = self.index.reader.lines(path)[:500]
-                code.append(f"### {path}\n" + "\n".join(lines))
+        for path in self._evidence_paths(investigation, more):
+            lines = self.index.reader.lines(path)[:500]
+            code.append(f"### {path}\n" + "\n".join(lines))
         return "\n\n".join(code)[:60_000]
 
     def check_proof(
@@ -745,7 +767,8 @@ class ModelAgents:
             "detective",
             PROOF_PROMPT,
             f"{_issue_text(issue)}\n\nTest file {proof.path}:\n{proof.new_text}\n\n"
-            f"Result on the code before the change:\n{result.details[-6000:]}\n\n"
+            f"Result on the code before the change:\n{result.details[-6000:]}"
+            f"{facts(investigation.amounts or [])}\n\n"
             "Code before the change. Use a tool only if something you need is not here:\n"
             f"{self._evidence_files(investigation, self._read)}",
             ProofCheck,
@@ -761,6 +784,32 @@ class ModelAgents:
         return Reply(
             None if keep else proof.model_copy(update={"new_text": code + "\n"}), answer.tokens
         )
+
+    def read_amounts(self, issue: Issue, investigation: Investigation) -> Reply[list[Amount]]:
+        wanted, complained = issue.subject or issue.request, False
+
+        def check(answer: Amounts) -> None:
+            nonlocal complained
+            unclear = [amount.asked for amount in answer.amounts if unit_missing(amount)]
+            if unclear and not complained:  # An unclear amount is left to the person.
+                complained = True
+                raise Rejected(f"Write the unit in known too, as in asked: {', '.join(unclear)}")
+
+        result = run_loop(
+            self.client,
+            "detective",
+            AMOUNTS_PROMPT,
+            f"<request>\n{wanted[:3000]}\n</request>\n\nCode:\n"
+            f"{self._evidence_files(investigation, self._read)}",
+            Amounts,
+            check=check,
+            max_steps=2,
+            max_seconds=60,
+        )
+        self._remember("detective", result.models)
+        paths = self._evidence_paths(investigation, self._read)
+        code = [(path, self.index.reader.text(path)) for path in paths]
+        return Reply(trusted(result.value.amounts[:10], wanted, code), result.tokens)
 
     def test_in_the_way(
         self,

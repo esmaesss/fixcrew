@@ -92,6 +92,18 @@ Decision = Literal[
 ]
 
 
+class Amount(BaseModel):
+    """An amount of a request, and how the code writes another amount of the same kind."""
+
+    asked: Annotated[Text, Field(description="As the request writes it, with its unit")]
+    known: Annotated[
+        str, Field(description="An amount that the code has already, as people write it, in digits")
+    ] = ""
+    known_in_code: Annotated[
+        str, Field(description="The number in the code that stands for known, copied exactly")
+    ] = ""
+
+
 class Investigation(BaseModel):
     """The Detective's result. `proof_test` is a new test that should fail because of the bug."""
 
@@ -102,6 +114,7 @@ class Investigation(BaseModel):
     places: list[CodeRef] = []  # Lines that a question to the person is about.
     question: str = ""  # If the request is unclear, with the answers to choose from.
     choices: list[str] = []
+    amounts: list[Amount] | None = []  # None if they could not be read.
     # Tests that failed already and that the request is about.
     must_pass: list[str] = []  # The test is right, so the code has to change.
     outdated: list[str] = []  # The test itself is wrong.

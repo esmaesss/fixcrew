@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from fixcrew.models import (
+    Amount,
     ChangedTests,
     CheckResult,
     CoderMemory,
@@ -40,6 +41,10 @@ class Agents(Protocol):
         self, issue: Issue, investigation: Investigation, result: CheckResult
     ) -> Reply[FileEdit | None]:
         """Look at the proof test's real result. Return a corrected test, or None to keep it."""
+        ...
+
+    def read_amounts(self, issue: Issue, investigation: Investigation) -> Reply[list[Amount]]:
+        """Copy the amounts of the request, each with an example of its unit from the code."""
         ...
 
     def test_in_the_way(

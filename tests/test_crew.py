@@ -1,3 +1,4 @@
+import threading
 import time
 from dataclasses import replace
 
@@ -8,6 +9,7 @@ from fixcrew.config import Settings
 from fixcrew.crew import ApprovedPlan, run_crew
 from fixcrew.demo import BUGGY_CODE, DEMO_ISSUE, DemoAgents, create_demo_repo
 from fixcrew.models import (
+    Amount,
     ChangedTests,
     CheckResult,
     CodeRef,
@@ -298,6 +300,9 @@ class Correcting(FakeCrew):
         self._call("confirm")
         return self.results.pop(0)
 
+    def read_amounts(self, issue, investigation):
+        return Reply([])
+
     def check_proof(self, issue, investigation, result):
         self._call("check")
         code = self.corrections.pop(0) if self.corrections else None
@@ -357,7 +362,8 @@ def test_a_plan_for_a_wrong_test_is_not_used(tmp_path):
     repo = create_demo_repo(tmp_path)
     crew = Planning("better", results=[OK, OK], decision="change_behaviour")
     assert run_crew(REQUEST, repo, crew, crew, Settings())["outcome"] == "pull_request"
-    assert crew.planned_for[-1] == "better" and len(crew.planned_for) == 2
+    # The first plan is made at the same time. It may be noted down last or after the run.
+    assert crew.planned_for.count("better") == 1
 
 
 def test_a_failed_early_plan_is_made_again(tmp_path):
@@ -371,7 +377,93 @@ def test_stages_are_reported(tmp_path):
     repo, stages = create_demo_repo(tmp_path), []
     crew = Correcting(results=[OK], decision="change_behaviour")
     run_crew(REQUEST, repo, crew, crew, Settings(), on_stage=stages.append)
-    assert stages == ["try_test", "check_test"]
+    assert stages == ["try_test", "read_amounts", "check_test"]
+
+
+LIMIT = Amount(asked="7.50", known="5.00", known_in_code="500")
+
+
+class Pricing(Correcting):
+    """Writes one price after the other into the code."""
+
+    def __init__(self, *prices, amounts=(LIMIT,), **options):
+        super().__init__(results=[OK], decision="change_behaviour", **options)
+        self.prices, self.amounts, self.seen, self.hold = list(prices), amounts, [], None
+
+    def read_amounts(self, issue, investigation):
+        if self.hold:
+            self.hold.wait(5)
+        self._call("amounts")
+        return Reply(list(self.amounts), 9)
+
+    def check_proof(self, issue, investigation, result):
+        self.seen.append(investigation.amounts)
+        return super().check_proof(issue, investigation, result)
+
+    def write_patch(self, issue, investigation, plan, memory):
+        reply = super().write_patch(issue, investigation, plan, memory)
+        self.seen.append(investigation.amounts)
+        edit = FileEdit(path="src/price.py", new_text=f"FEE = {self.prices.pop(0)}\n")
+        return replace(reply, value=reply.value.model_copy(update={"edits": [edit]}))
+
+
+PRICE = DEMO_ISSUE.model_copy(update={"request": "shipping should cost 7.50"})
+
+
+def price(tmp_path, crew, issue=PRICE, **settings):
+    return run_crew(issue, create_demo_repo(tmp_path), crew, crew, Settings(**settings))
+
+
+def test_an_amount_in_the_wrong_unit_is_corrected(tmp_path):
+    crew = Pricing(75, 750, tests=[OK])
+    state = price(tmp_path, crew)
+    assert state["outcome"] == "pull_request" and crew.calls.count("tester") == 1
+    assert crew.seen == [[LIMIT]] * 3  # Known before the proof test is checked.
+    (failed,) = state["failures"]
+    assert failed.source == "rules" and "the change writes 75" in failed.details
+    assert [item.result for item in state["amounts"]] == ["right"]
+    assert state["steps"][0].tokens >= 9
+
+
+def test_an_amount_that_stays_wrong_changes_nothing(tmp_path):
+    crew = Pricing(75, 75, 75, tests=[OK])
+    state = price(tmp_path, crew)
+    assert state["outcome"] == "report" and "tester" not in crew.calls
+
+
+def test_an_unclear_amount_does_not_stop_the_change(tmp_path):
+    state = price(tmp_path, Pricing(720, tests=[OK]))
+    assert state["outcome"] == "pull_request"
+    assert [item.result for item in state["amounts"]] == ["unknown"]
+
+
+def test_requests_without_numbers_cost_nothing_more(tmp_path):
+    crew = Pricing(75, tests=[OK])
+    words = PRICE.model_copy(update={"request": "make shipping cheaper"})
+    assert price(tmp_path, crew, words)["outcome"] == "pull_request" and "amounts" not in crew.calls
+
+
+def test_the_run_goes_on_without_the_amounts(tmp_path):
+    crew = Pricing(75, tests=[OK], down="amounts")
+    state = price(tmp_path, crew)
+    assert state["outcome"] == "pull_request" and state["investigation"].amounts is None
+
+
+def test_late_amounts_still_reach_the_coder(tmp_path, monkeypatch):
+    monkeypatch.setattr("fixcrew.crew.AMOUNTS_WAIT", 0.01)
+    crew = Pricing(75, 750, tests=[OK])
+    crew.hold = threading.Event()
+    check = crew.check_proof
+
+    def slow_check(*arguments):
+        crew.hold.set()
+        time.sleep(0.2)
+        return check(*arguments)
+
+    crew.check_proof = slow_check
+    state = price(tmp_path, crew)
+    assert crew.seen[0] is None and crew.seen[-1] == [LIMIT]
+    assert [item.result for item in state["amounts"]] == ["right"]
 
 
 def test_tokens_of_an_unused_plan_are_counted(tmp_path):

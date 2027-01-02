@@ -380,6 +380,36 @@ def load_request(comments: list[dict[str, Any]]) -> tuple[str, str]:
     return "", ""
 
 
+def amounts_text(t: Texts, state: CrewState) -> str:
+    """Every amount of the request and the number for it in the code."""
+    checked = state.get("amounts", [])
+    unread = state["investigation"].amounts is None
+    if not checked and not unread:
+        return ""
+    lines = []
+    for item in checked:
+        asked, known = (" ".join(text.split()) for text in (item.amount.asked, item.amount.known))
+        if item.result == "right":
+            example = f"{known} → `{item.amount.known_in_code}`"
+            lines.append(f"{asked} → `{item.written}` ({t('örnek', 'example')}: {example})")
+        else:
+            lines.append(
+                f"{asked}: "
+                + t(
+                    "kodda doğrudan karşılığını bulamadım, bunu sen kontrol et",
+                    "I found no number in the code that clearly stands for it, please check it",
+                )
+            )
+    if unread:
+        lines.append(
+            t(
+                "Tutarların birimini kontrol edemedim, merge etmeden önce sen bak",
+                "I could not check the units of the amounts, please do so before you merge",
+            )
+        )
+    return f"### {t('Tutarlar', 'Amounts')}\n{_list(lines)}"
+
+
 def changed_tests_text(t: Texts, repo: Path, changed: ChangedTests) -> str:
     """Every changed test before and after, and the deleted ones with the reason."""
     parts = []
@@ -1014,7 +1044,9 @@ class ActionRun:
         done_mark = f"{save_request('')}\n" if state["issue"].may_change_tests else ""
         done_mark += f"{closes}\n" if closes else ""
         notes = self._notes(t, repo, pull)
-        return f"{done_mark}### {title}\n{links}\n\n{notes}{tests_text}{text}"
+        amounts = amounts_text(t, state)
+        amounts += "\n\n" if amounts else ""
+        return f"{done_mark}### {title}\n{links}\n\n{notes}{amounts}{tests_text}{text}"
 
     def _notes(self, t: Texts, repo: Path, pull: Pull) -> str:
         """What a person should know before merging."""
